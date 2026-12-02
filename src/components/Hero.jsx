@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { ArrowRight, Phone, ChevronLeft, CheckCircle2, MapPin, AlertCircle, ClipboardCheck, Navigation } from 'lucide-react'
+import { useState, useEffect } from 'react'
+import { ArrowRight, Phone, ChevronLeft, CheckCircle2, MapPin, AlertCircle, ClipboardCheck, CreditCard, Loader2, Mail } from 'lucide-react'
 import heroBgImg from '../assets/hero_bg.jpg'
 import MapLocationPicker, { COLOMBO_HUB, calculateDistanceKm } from './MapLocationPicker'
 
@@ -126,7 +126,7 @@ function getLongtermPrice(frequency, times, distance) {
    * Cleaners:
      - 1-5 cleaners: Rs. 8,500 each
      - More than 5 cleaners: Rs. 8,000 each
-   * Equipment:
+   * Equipment (per unit):
      - Vacuum Cleaner: 2,500
      - Scrubbing Machine: 6,500
      - High-Pressure Cleaning Machine: 4,500
@@ -135,54 +135,65 @@ function getLongtermPrice(frequency, times, distance) {
      - Grass Cutting Machine: 5,500
      - Ladder: 4,000
    * Transportation Charges:
-     - Within 10km: Rs. 2,000
-     - 20km: Rs. 4,000
-     - 30km: Rs. 6,000
-     - 40km: Rs. 8,000
-     - Each additional 10km: +Rs. 2,000
-     - Equipment Surcharge: +Rs. 2,000 if > 2 machines/ladders required
+     - Base Transport Fee: Rs. 2,000 (always charged, with or without equipment)
+     - Equipment Transport Fee: + Rs. 2,000 per selected equipment type
    * Profit Margin:
      - 15% on Total Payment
 ───────────────────────────────────────────── */
 
-function getTransportationFee(dist) {
-  if (dist === null || dist === undefined) {
-    return { rate: 2000, text: 'Within 10 km', km: 10 }
+function getSelectedEquipmentList(equipment) {
+  if (!equipment) return []
+  const counts = {}
+  if (Array.isArray(equipment)) {
+    for (const item of equipment) {
+      counts[item] = (counts[item] || 0) + 1
+    }
+  } else if (typeof equipment === 'object') {
+    for (const [name, qty] of Object.entries(equipment)) {
+      const n = parseInt(qty, 10) || 0
+      if (n > 0) counts[name] = n
+    }
   }
-  let km = typeof dist === 'number' ? dist : parseFloat(dist)
-  if (isNaN(km)) {
-    if (typeof dist === 'string' && dist.includes('Beyond')) km = 30
-    else if (typeof dist === 'string' && dist.includes('20')) km = 20
-    else km = 10
+
+  const orderedNames = [
+    ...EQUIPMENT_OPTIONS,
+    ...Object.keys(counts).filter(k => !EQUIPMENT_OPTIONS.includes(k)),
+  ]
+
+  const result = []
+  for (const name of orderedNames) {
+    const count = counts[name] || 0
+    if (count > 0) {
+      const unitPrice = EQUIPMENT_PRICES[name] || 0
+      result.push({
+        name,
+        count,
+        unitPrice,
+        subtotal: count * unitPrice,
+      })
+    }
   }
-  const tiers = Math.max(1, Math.ceil(km / 10))
-  const rate = tiers * 2000
-  const maxKm = tiers * 10
-  const text = typeof dist === 'number' ? `${km} km (Within ${maxKm} km)` : `Within ${maxKm} km`
-  return { rate, text, km }
+  return result
 }
 
-function getCustomizedEstimate(cleanersCount = 1, equipment = [], distance = null) {
+function formatEquipmentSummary(equipment) {
+  const list = getSelectedEquipmentList(equipment)
+  return list.map(eq => `${eq.name} (×${eq.count})`).join(', ')
+}
+
+function getCustomizedEstimate(cleanersCount = 1, equipment = {}) {
   const count = Math.max(1, parseInt(cleanersCount, 10) || 1)
   const ratePerCleaner = count > 5 ? 8000 : 8500
   const cleanerTotal = count * ratePerCleaner
 
-  const eqList = Array.isArray(equipment) ? equipment : []
-  let equipmentTotal = 0
-  const selectedEquipmentList = []
+  const selectedEquipmentList = getSelectedEquipmentList(equipment)
+  const equipmentTotal = selectedEquipmentList.reduce((sum, eq) => sum + eq.subtotal, 0)
+  const equipmentTypeCount = selectedEquipmentList.length
+  const totalEquipmentUnits = selectedEquipmentList.reduce((sum, eq) => sum + eq.count, 0)
 
-  for (const item of eqList) {
-    const price = EQUIPMENT_PRICES[item] || 0
-    equipmentTotal += price
-    selectedEquipmentList.push({ name: item, price })
-  }
-
-  // An additional Rs. 2,000 charged on top of transport fee if more than two machines or ladders are required
-  const equipmentSurcharge = eqList.length > 2 ? 2000 : 0
-
-  const transportInfo = getTransportationFee(distance)
-  const baseTransportRate = transportInfo.rate
-  const totalTransportRate = baseTransportRate + equipmentSurcharge
+  const baseTransportRate = 2000
+  const equipmentTransportFee = equipmentTypeCount * 2000
+  const totalTransportRate = baseTransportRate + equipmentTransportFee
 
   const costSubtotal = cleanerTotal + equipmentTotal + totalTransportRate
   const margin = Math.round(costSubtotal * 0.15)
@@ -192,14 +203,12 @@ function getCustomizedEstimate(cleanersCount = 1, equipment = [], distance = nul
     cleanersCount: count,
     ratePerCleaner,
     cleanerTotal,
-    eqCount: eqList.length,
+    eqCount: equipmentTypeCount,
+    totalEquipmentUnits,
     equipmentTotal,
     selectedEquipmentList,
-    distance,
-    distanceKm: transportInfo.km,
-    distanceText: transportInfo.text,
     baseTransportRate,
-    equipmentSurcharge,
+    equipmentTransportFee,
     totalTransportRate,
     costSubtotal,
     margin,
@@ -240,7 +249,7 @@ const FORMS = {
       {
         key: 'equipment',
         label: 'Equipment Needed',
-        type: 'checks',
+        type: 'equipment-counters',
         options: EQUIPMENT_OPTIONS,
         fullWidth: true,
       },
@@ -262,6 +271,7 @@ const FORMS = {
     contactFields: [
       { key: 'name', label: 'Name', type: 'text', placeholder: 'Full name' },
       { key: 'contact', label: 'Contact No', type: 'tel', placeholder: '07X XXX XXXX' },
+      { key: 'email', label: 'Email Address', type: 'email', placeholder: 'yourname@gmail.com', fullWidth: true },
     ],
   },
 
@@ -278,6 +288,7 @@ const FORMS = {
     contactFields: [
       { key: 'name', label: 'Name', type: 'text', placeholder: 'Full name' },
       { key: 'contact', label: 'Contact', type: 'tel', placeholder: '07X XXX XXXX' },
+      { key: 'email', label: 'Email Address', type: 'email', placeholder: 'yourname@gmail.com', fullWidth: true },
     ],
   },
 
@@ -288,6 +299,7 @@ const FORMS = {
     fields: [
       { key: 'name', label: 'Name', type: 'text', placeholder: 'Full name' },
       { key: 'contact', label: 'Contact No', type: 'tel', placeholder: '07X XXX XXXX' },
+      { key: 'email', label: 'Email Address', type: 'email', placeholder: 'yourname@gmail.com', fullWidth: true },
       { key: 'date', label: 'Preferred Inspection Date', type: 'date' },
       { key: 'time', label: 'Preferred Inspection Time', type: 'time' },
     ],
@@ -312,7 +324,7 @@ const FORMS = {
       {
         key: 'equipment',
         label: 'Equipment Needed',
-        type: 'checks',
+        type: 'equipment-counters',
         options: EQUIPMENT_OPTIONS,
         fullWidth: true,
       },
@@ -334,6 +346,7 @@ const FORMS = {
     contactFields: [
       ...CORPORATE_IDENTITY_FIELDS,
       { key: 'contact', label: 'Contact No', type: 'tel', placeholder: '07X XXX XXXX' },
+      { key: 'email', label: 'Email Address', type: 'email', placeholder: 'company@example.com', fullWidth: true },
     ],
   },
 
@@ -344,6 +357,7 @@ const FORMS = {
     fields: [
       ...CORPORATE_IDENTITY_FIELDS,
       { key: 'contact', label: 'Contact No', type: 'tel', placeholder: '07X XXX XXXX' },
+      { key: 'email', label: 'Email Address', type: 'email', placeholder: 'company@example.com', fullWidth: true },
     ],
   },
 
@@ -354,6 +368,7 @@ const FORMS = {
     fields: [
       ...CORPORATE_IDENTITY_FIELDS,
       { key: 'contact', label: 'Contact No', type: 'tel', placeholder: '07X XXX XXXX' },
+      { key: 'email', label: 'Email Address', type: 'email', placeholder: 'company@example.com', fullWidth: true },
       { key: 'date', label: 'Preferred Inspection Date', type: 'date' },
       {
         key: 'day',
@@ -387,6 +402,108 @@ export default function Hero() {
   const [userLocation, setUserLocation] = useState(null)
   const [subService, setSubService] = useState(null)
   const [formData, setFormData] = useState({})
+  const [isStartingPayment, setIsStartingPayment] = useState(false)
+  const [paymentError, setPaymentError] = useState(null)
+  const [paymentResult, setPaymentResult] = useState(null)
+  const [isVerifyingPayment, setIsVerifyingPayment] = useState(false)
+  const [emailStatus, setEmailStatus] = useState(null)
+
+  const sendQuotationEmail = async (payload, paymentMeta = null) => {
+    setEmailStatus('sending')
+    try {
+      const res = await fetch('/api/send-quotation.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...payload, paymentMeta }),
+      })
+      const data = await res.json()
+      if (data?.ok && data?.sent) {
+        setEmailStatus('sent')
+      } else if (data?.skipped) {
+        setEmailStatus('skipped')
+      } else {
+        setEmailStatus('error')
+      }
+    } catch {
+      setEmailStatus('error')
+    }
+  }
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const payStatus = params.get('payment')
+    if (!payStatus) return
+
+    let pending = null
+    try {
+      const raw = sessionStorage.getItem('safeguard_pending_payment')
+      if (raw) pending = JSON.parse(raw)
+    } catch {
+      pending = null
+    }
+
+    window.history.replaceState({}, '', window.location.pathname)
+    setTimeout(() => {
+      document.getElementById('quote-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }, 150)
+
+    if (!pending) return
+
+    setCategory(pending.category || null)
+    setSubService(pending.subService || null)
+    setDistrict(pending.district || '')
+    setUserLocation(pending.userLocation || null)
+    setFormData(pending.formData || {})
+
+    if (payStatus === 'cancelled') {
+      setStep('done')
+      setPaymentError('Payment was cancelled. You can retry online payment or book via WhatsApp.')
+      return
+    }
+
+    if (payStatus === 'success') {
+      setStep('done')
+      if (!pending.checkoutId) return
+
+      setIsVerifyingPayment(true)
+      fetch(`/api/verify-checkout.php?id=${encodeURIComponent(pending.checkoutId)}`)
+        .then(r => r.json())
+        .then(data => {
+          setIsVerifyingPayment(false)
+          if (data?.ok) {
+            const paid = data.status === 'completed' || data.paymentStatus === 'succeeded'
+            const resultObj = {
+              paid,
+              checkoutId: data.checkoutId,
+              paymentId: data.paymentId,
+              reference: data.reference || pending.reference,
+              amountLkr: data.amountLkr || pending.amountLkr,
+              status: data.status,
+              paymentStatus: data.paymentStatus,
+              mode: data.mode || 'test',
+            }
+            setPaymentResult(resultObj)
+
+            const emailKey = `safeguard_emailed_${pending.checkoutId}`
+            if (paid && !sessionStorage.getItem(emailKey)) {
+              sessionStorage.setItem(emailKey, '1')
+              sendQuotationEmail(
+                {
+                  category: pending.category,
+                  subService: pending.subService,
+                  formData: pending.formData,
+                  userLocation: pending.userLocation,
+                },
+                resultObj
+              )
+            }
+          }
+        })
+        .catch(() => {
+          setIsVerifyingPayment(false)
+        })
+    }
+  }, [])
 
   const isWestern = userLocation?.isWestern ?? (district ? WESTERN_DISTRICTS.includes(district) : false)
 
@@ -411,6 +528,7 @@ export default function Hero() {
     setSubService(sub.id)
     setFormData({
       cleanersCount: 1,
+      equipment: {},
       distance: userLocation?.distanceCategory || 'Within 20 KM',
       distanceKm: userLocation?.distanceKm || 0,
     })
@@ -418,7 +536,8 @@ export default function Hero() {
   }
 
   const goBack = () => {
-    if (step === 'contact') { setStep('form') }
+    if (step === 'done' && hasContact && !paymentResult?.paid) { setPaymentError(null); setStep('contact') }
+    else if (step === 'contact') { setStep('form') }
     else if (step === 'form') { setSubService(null); setStep('subservice') }
     else if (step === 'subservice') { setStep('location') }
     else if (step === 'location') { setCategory(null); setStep('category') }
@@ -430,11 +549,20 @@ export default function Hero() {
       return { ...prev, [key]: value }
     })
 
-  const handleCheck = (key, option, checked) => {
+  const handleEquipmentCount = (key, option, delta) => {
     setFormData(prev => {
-      const list = Array.isArray(prev[key]) ? [...prev[key]] : []
-      if (checked) return { ...prev, [key]: [...list, option] }
-      return { ...prev, [key]: list.filter(x => x !== option) }
+      const prevObj =
+        prev[key] && typeof prev[key] === 'object' && !Array.isArray(prev[key])
+          ? prev[key]
+          : {}
+      const next = Math.max(0, (prevObj[option] || 0) + delta)
+      const updated = { ...prevObj }
+      if (next === 0) {
+        delete updated[option]
+      } else {
+        updated[option] = next
+      }
+      return { ...prev, [key]: updated }
     })
   }
 
@@ -461,11 +589,19 @@ export default function Hero() {
     if (formData.contact) {
       lines.push(`📞 *Contact No:* ${formData.contact}`)
     }
+    if (formData.email) {
+      lines.push(`📧 *Email:* ${formData.email}`)
+    }
+    if (paymentResult?.paid) {
+      lines.push(
+        `💳 *Payment Status:* CONFIRMED (${paymentResult.reference}${paymentResult.mode === 'test' ? ' · Sandbox' : ''})`
+      )
+    }
 
     lines.push(
       `📍 *Service Location:* ${userLocation?.name || district}`,
       `📌 *District / Province:* ${district}${userLocation?.province ? ` (${userLocation.province})` : ''}`,
-      `🚗 *Distance from Hub:* ${userLocation?.distanceKm || 0} km (${effectiveDist})`
+      ...(formDef?.isLongTerm ? [`🚗 *Distance from Hub:* ${userLocation?.distanceKm || 0} km (${effectiveDist})`] : [])
     )
 
     if (formData.date) {
@@ -482,8 +618,9 @@ export default function Hero() {
       lines.push(`🏠 *${isCorporate ? 'Premises Details' : 'Property Details'}:* ${formData.propertyDetails}`)
     }
 
-    if (formData.equipment && formData.equipment.length > 0) {
-      lines.push(`🧰 *Equipment Needed:* ${formData.equipment.join(', ')}`)
+    const eqSummary = formatEquipmentSummary(formData.equipment)
+    if (eqSummary) {
+      lines.push(`🧰 *Equipment Needed:* ${eqSummary}`)
     }
 
     if (formData.instructions && formData.instructions.trim()) {
@@ -500,18 +637,18 @@ export default function Hero() {
         )
       }
     } else if (!formDef?.isLongTerm && !formDef?.isInspection && formData.cleanersCount) {
-      const distVal = userLocation?.distanceKm || formData.distance || effectiveDist
-      const est = getCustomizedEstimate(formData.cleanersCount, formData.equipment, distVal)
+      const est = getCustomizedEstimate(formData.cleanersCount, formData.equipment)
       lines.push(
         `────────────────────────────`,
         `💰 *ESTIMATED TOTAL: LKR ${est.total.toLocaleString()}*`,
         `• Cleaners (${est.cleanersCount} × LKR ${est.ratePerCleaner.toLocaleString()}): LKR ${est.cleanerTotal.toLocaleString()}`,
         ...(est.selectedEquipmentList.length > 0
-          ? est.selectedEquipmentList.map(eq => `• ${eq.name}: LKR ${eq.price.toLocaleString()}`)
+          ? est.selectedEquipmentList.map(
+              eq => `• ${eq.name} (×${eq.count} × LKR ${eq.unitPrice.toLocaleString()}): LKR ${eq.subtotal.toLocaleString()}`
+            )
           : []),
-        `• Transportation (${est.distanceText}): LKR ${est.baseTransportRate.toLocaleString()}`,
-        ...(est.equipmentSurcharge > 0 ? [`• Equipment Transport Surcharge (> 2 machines/ladders): LKR ${est.equipmentSurcharge.toLocaleString()}`] : []),
-        `• 15% Profit Margin: LKR ${est.margin.toLocaleString()}`
+        `• Transport Fee: LKR ${est.totalTransportRate.toLocaleString()}`,
+        `• Service Fee: LKR ${est.margin.toLocaleString()}`
       )
     } else if (formDef?.isInspection) {
       lines.push(
@@ -533,13 +670,61 @@ export default function Hero() {
     return `https://wa.me/94711569849?text=${text}`
   }
 
+  const handleSendQuotationAndContinue = async (e) => {
+    e.preventDefault()
+    setPaymentError(null)
+    await sendQuotationEmail({ category, subService, formData, userLocation }, null)
+    setStep('done')
+  }
+
   const handleSubmit = (e) => {
     e.preventDefault()
     setStep('done')
+    sendQuotationEmail({ category, subService, formData, userLocation }, null)
     try {
       window.open(getWhatsAppUrl(), '_blank')
     } catch (err) {
       console.warn('Popup blocked:', err)
+    }
+  }
+
+  const handlePayOnline = async () => {
+    setPaymentError(null)
+    setIsStartingPayment(true)
+    try {
+      const res = await fetch('/api/create-checkout.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          category,
+          subService,
+          formData,
+          userLocation,
+          origin: window.location.origin,
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok || !data?.ok || !data?.checkoutUrl) {
+        throw new Error(data?.error || 'Unable to start online payment. Please try again.')
+      }
+
+      sessionStorage.setItem(
+        'safeguard_pending_payment',
+        JSON.stringify({
+          category,
+          subService,
+          district,
+          userLocation,
+          formData,
+          checkoutId: data.checkoutId,
+          reference: data.reference,
+          amountLkr: data.amountLkr,
+        })
+      )
+      window.location.href = data.checkoutUrl
+    } catch (err) {
+      setPaymentError(err?.message || 'Unable to connect to payment gateway.')
+      setIsStartingPayment(false)
     }
   }
 
@@ -550,6 +735,16 @@ export default function Hero() {
     setUserLocation(null)
     setSubService(null)
     setFormData({})
+    setPaymentResult(null)
+    setPaymentError(null)
+    setEmailStatus(null)
+    setIsVerifyingPayment(false)
+    setIsStartingPayment(false)
+    try {
+      sessionStorage.removeItem('safeguard_pending_payment')
+    } catch {
+      // ignore storage errors
+    }
   }
 
   /* progress */
@@ -568,7 +763,7 @@ export default function Hero() {
     : ['Type', 'Location', 'Service', 'Details', 'Done']
 
   const renderField = (field) => {
-    const spanFull = field.fullWidth || ['radio', 'radio-conditional', 'pricing-display', 'customized-pricing-display', 'checks', 'textarea'].includes(field.type)
+    const spanFull = field.fullWidth || ['radio', 'radio-conditional', 'pricing-display', 'customized-pricing-display', 'equipment-counters', 'checks', 'textarea'].includes(field.type)
     return (
       <div key={field.key} className={spanFull ? 'sm:col-span-2' : ''}>
         {field.type !== 'pricing-display' && field.type !== 'customized-pricing-display' && (
@@ -578,7 +773,7 @@ export default function Hero() {
           </label>
         )}
 
-        {(field.type === 'text' || field.type === 'tel') && (
+        {(field.type === 'text' || field.type === 'tel' || field.type === 'email') && (
           <input
             type={field.type}
             placeholder={field.placeholder}
@@ -746,8 +941,7 @@ export default function Hero() {
         })()}
 
         {field.type === 'customized-pricing-display' && (() => {
-          const effectiveDistance = userLocation?.distanceKm || formData.distance || userLocation?.distanceCategory || 10
-          const est = getCustomizedEstimate(formData.cleanersCount, formData.equipment, effectiveDistance)
+          const est = getCustomizedEstimate(formData.cleanersCount, formData.equipment)
           return (
             <div className="rounded-2xl border-2 border-sky-400/50 bg-gradient-to-br from-sky-50 via-white to-emerald-50/50 p-4 shadow-sm space-y-3">
               <div className="flex items-center justify-between gap-3">
@@ -758,9 +952,8 @@ export default function Hero() {
                   </div>
                   <p className="text-xs text-slate-500 font-medium flex items-center gap-1">
                     <MapPin className="w-3.5 h-3.5 text-sky-600 shrink-0" />
-                    <span>{userLocation?.name || 'Kadawatha'}:</span>
-                    <span className="font-bold text-slate-700">
-                      {userLocation?.distanceKm ? `${userLocation.distanceKm} km` : est.distanceText}
+                    <span className="font-semibold text-slate-700">
+                      {userLocation?.name || district || 'Western Province'}
                     </span>
                   </p>
                 </div>
@@ -791,34 +984,29 @@ export default function Hero() {
                   <div key={eq.name} className="flex justify-between items-center text-sky-900 pl-3">
                     <span className="flex items-center gap-1.5">
                       <span className="w-1 h-1 rounded-full bg-sky-400 shrink-0" />
-                      <span>{eq.name}</span>
+                      <span>
+                        {eq.name}
+                        <span className="text-[11px] text-slate-400 ml-1">
+                          (×{eq.count} × LKR {eq.unitPrice.toLocaleString()})
+                        </span>
+                      </span>
                     </span>
-                    <span className="font-semibold text-slate-700">+ LKR {eq.price.toLocaleString()}</span>
+                    <span className="font-semibold text-slate-700">+ LKR {eq.subtotal.toLocaleString()}</span>
                   </div>
                 ))}
 
                 <div className="flex justify-between items-center">
                   <span className="flex items-center gap-1.5">
                     <span className="w-1.5 h-1.5 rounded-full bg-sky-500 shrink-0" />
-                    <span>Transportation ({est.distanceText})</span>
+                    <span>Transport Fee</span>
                   </span>
                   <span className="font-bold text-slate-800">
-                    + LKR {est.baseTransportRate.toLocaleString()}
+                    + LKR {est.totalTransportRate.toLocaleString()}
                   </span>
                 </div>
 
-                {est.equipmentSurcharge > 0 && (
-                  <div className="flex justify-between items-center text-amber-800 bg-amber-50/80 px-2.5 py-1.5 rounded-xl border border-amber-200/60">
-                    <span className="flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
-                      <span>Equipment Transport Surcharge (&gt; 2 machines/ladders)</span>
-                    </span>
-                    <span className="font-bold">+ LKR {est.equipmentSurcharge.toLocaleString()}</span>
-                  </div>
-                )}
-
                 <div className="flex justify-between items-center pt-1.5 border-t border-slate-100 text-[11px] text-slate-500">
-                  <span>15% Profit Margin</span>
+                  <span>Service Fee</span>
                   <span className="font-semibold text-slate-700">+ LKR {est.margin.toLocaleString()}</span>
                 </div>
               </div>
@@ -840,34 +1028,59 @@ export default function Hero() {
           </select>
         )}
 
-        {field.type === 'checks' && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {field.options.map(opt => {
-              const price = EQUIPMENT_PRICES[opt]
-              return (
-                <label
-                  key={opt}
-                  className="flex items-center justify-between gap-2 text-xs text-slate-700 cursor-pointer hover:bg-sky-50/60 rounded-xl px-2.5 py-2 border border-slate-200/80 bg-white transition-all shadow-2xs"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <input
-                      type="checkbox"
-                      checked={Array.isArray(formData[field.key]) && formData[field.key].includes(opt)}
-                      onChange={e => handleCheck(field.key, opt, e.target.checked)}
-                      className="rounded accent-sky-600 shrink-0 w-3.5 h-3.5"
-                    />
-                    <span className="font-bold text-slate-800 truncate">{opt}</span>
-                  </div>
-                  {price && (
-                    <span className="text-[10px] font-extrabold text-sky-700 bg-sky-50 border border-sky-100 px-1.5 py-0.5 rounded-md shrink-0">
-                      + LKR {price.toLocaleString()}
-                    </span>
-                  )}
-                </label>
-              )
-            })}
-          </div>
-        )}
+        {field.type === 'equipment-counters' && (() => {
+          const eqMap =
+            formData[field.key] && typeof formData[field.key] === 'object' && !Array.isArray(formData[field.key])
+              ? formData[field.key]
+              : {}
+          return (
+            <div className="space-y-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {field.options.map(opt => {
+                  const price = EQUIPMENT_PRICES[opt]
+                  const qty = eqMap[opt] || 0
+                  const active = qty > 0
+                  return (
+                    <div
+                      key={opt}
+                      className={`flex items-center justify-between gap-2 text-xs rounded-xl px-2.5 py-2 border transition-all shadow-2xs ${active
+                        ? 'border-sky-500 bg-sky-50/70'
+                        : 'border-slate-200/80 bg-white hover:border-slate-300'
+                        }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-800 truncate">{opt}</div>
+                        {price && (
+                          <div className="text-[10px] font-extrabold text-sky-700">
+                            LKR {price.toLocaleString()} / unit
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleEquipmentCount(field.key, opt, -1)}
+                          disabled={qty === 0}
+                          aria-label={`Decrease ${opt}`}
+                          className="w-6 h-6 rounded-md bg-white border border-slate-300 text-slate-700 font-extrabold hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center transition-colors cursor-pointer"
+                        >−</button>
+                        <span className={`w-5 text-center text-xs font-extrabold ${active ? 'text-sky-800' : 'text-slate-500'}`}>
+                          {qty}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleEquipmentCount(field.key, opt, 1)}
+                          aria-label={`Increase ${opt}`}
+                          className="w-6 h-6 rounded-md bg-white border border-slate-300 text-slate-700 font-extrabold hover:bg-sky-50 hover:border-sky-400 flex items-center justify-center transition-colors cursor-pointer"
+                        >+</button>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )
+        })()}
 
         {field.type === 'counter' && (
           <div className="flex items-center gap-3 p-1.5 bg-slate-50 rounded-xl border border-slate-200">
@@ -966,7 +1179,7 @@ export default function Hero() {
               </div>
 
               {/* Back button */}
-              {(step === 'location' || step === 'subservice' || step === 'form' || step === 'contact') && (
+              {(step === 'location' || step === 'subservice' || step === 'form' || step === 'contact' || (step === 'done' && hasContact && !paymentResult?.paid)) && (
                 <button onClick={goBack} className="flex items-center gap-1 text-xs font-bold text-slate-500 hover:text-sky-600 mb-3 cursor-pointer transition-colors">
                   <ChevronLeft className="w-4 h-4" /> Back
                 </button>
@@ -1016,7 +1229,7 @@ export default function Hero() {
                 <>
                   <h3 className="text-xl font-extrabold text-slate-900 mb-0.5">Your Service Location</h3>
                   <p className="text-xs text-slate-500 mb-3.5">
-                    Type your address or pin on the map to calculate service distance &amp; eligibility
+                    Type your address or pin on the map to check service availability
                   </p>
 
                   <MapLocationPicker
@@ -1047,13 +1260,9 @@ export default function Hero() {
                     <div className="flex items-center gap-1.5 min-w-0">
                       <MapPin className="w-3.5 h-3.5 text-sky-600 shrink-0" />
                       <span className="font-bold text-slate-800 truncate">{userLocation?.name || district}</span>
-                      <span className="text-[11px] text-slate-500 shrink-0">· {userLocation?.distanceKm || 0} km</span>
                     </div>
-                    <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full shrink-0 ml-2 ${userLocation?.distanceCategory === 'Within 20 KM'
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : 'bg-amber-100 text-amber-800'
-                      }`}>
-                      {userLocation?.distanceCategory || 'Within 20 KM'}
+                    <span className="text-[11px] text-slate-500 font-semibold shrink-0 ml-2">
+                      {district}{userLocation?.province ? ` · ${userLocation.province}` : ''}
                     </span>
                   </div>
                   <div className="flex flex-col gap-3">
@@ -1100,7 +1309,9 @@ export default function Hero() {
                     <div className="flex items-center gap-1.5 truncate">
                       <MapPin className="w-3.5 h-3.5 text-sky-600 shrink-0" />
                       <span className="font-semibold text-slate-800 truncate">{userLocation?.name || district}</span>
-                      <span className="text-[11px] text-slate-500 shrink-0">({userLocation?.distanceKm || 0} km · {userLocation?.distanceCategory || 'Within 20 KM'})</span>
+                      {formDef.isLongTerm && (
+                        <span className="text-[11px] text-slate-500 shrink-0">({userLocation?.distanceKm || 0} km · {userLocation?.distanceCategory || 'Within 20 KM'})</span>
+                      )}
                     </div>
                     <button
                       type="button"
@@ -1160,7 +1371,9 @@ export default function Hero() {
                     <div className="flex items-center gap-1.5 truncate">
                       <MapPin className="w-3.5 h-3.5 text-sky-600 shrink-0" />
                       <span className="font-semibold text-slate-800 truncate">{userLocation?.name || district}</span>
-                      <span className="text-[11px] text-slate-500 shrink-0">({userLocation?.distanceKm || 0} km · {userLocation?.distanceCategory || 'Within 20 KM'})</span>
+                      {formDef.isLongTerm && (
+                        <span className="text-[11px] text-slate-500 shrink-0">({userLocation?.distanceKm || 0} km · {userLocation?.distanceCategory || 'Within 20 KM'})</span>
+                      )}
                     </div>
                     <button
                       type="button"
@@ -1180,8 +1393,7 @@ export default function Hero() {
                   )}
 
                   {!formDef.isLongTerm && formData.cleanersCount && (() => {
-                    const effectiveDist = userLocation?.distanceKm || formData.distance || userLocation?.distanceCategory || 10
-                    const est = getCustomizedEstimate(formData.cleanersCount, formData.equipment, effectiveDist)
+                    const est = getCustomizedEstimate(formData.cleanersCount, formData.equipment)
                     return (
                       <div className="px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-sky-50 to-emerald-50/70 border border-sky-200 text-xs text-sky-950 font-semibold mb-3 space-y-1">
                         <div className="flex items-center justify-between">
@@ -1196,49 +1408,123 @@ export default function Hero() {
                         </div>
                         <div className="flex items-center justify-between text-[11px] text-slate-600">
                           <span>
-                            Transport: {est.distanceText}
-                            {formData.equipment?.length > 0 ? ` · ${formData.equipment.length} equipment items` : ''}
+                            Transport Fee: LKR {est.totalTransportRate.toLocaleString()}
+                            {est.totalEquipmentUnits > 0 ? ` · ${est.totalEquipmentUnits} equipment ${est.totalEquipmentUnits === 1 ? 'item' : 'items'}` : ''}
                           </span>
-                          <span className="text-[10px] text-slate-500 font-medium">Incl. 15% profit margin</span>
+                          <span className="text-[10px] text-slate-500 font-medium">Incl. service fee</span>
                         </div>
                       </div>
                     )
                   })()}
 
-                  <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <form onSubmit={handleSendQuotationAndContinue} className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     {formDef.contactFields.map(renderField)}
 
                     <button
                       type="submit"
-                      className="sm:col-span-2 w-full py-3.5 px-4 bg-[#25D366] hover:bg-[#20bd5a] text-white font-extrabold rounded-2xl shadow-lg shadow-emerald-600/30 hover:shadow-emerald-500/50 transition-all flex items-center justify-center gap-2 cursor-pointer hover:-translate-y-0.5 active:translate-y-0 mt-1"
+                      disabled={emailStatus === 'sending'}
+                      className="sm:col-span-2 w-full py-3.5 px-4 bg-sky-600 hover:bg-sky-500 disabled:bg-sky-400 text-white font-extrabold rounded-2xl shadow-lg shadow-sky-600/30 hover:shadow-sky-500/50 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed hover:-translate-y-0.5 active:translate-y-0 mt-1"
                     >
-                      <WhatsAppIcon className="w-5 h-5 shrink-0" />
-                      <span>Send Booking via WhatsApp</span>
+                      {emailStatus === 'sending' ? (
+                        <>
+                          <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+                          <span>Sending Quotation...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Mail className="w-4 h-4 shrink-0" />
+                          <span>Email Quotation &amp; Continue</span>
+                          <ArrowRight className="w-4 h-4 shrink-0" />
+                        </>
+                      )}
                     </button>
                   </form>
                 </>
               )}
 
-              {/* ── STEP 5: Done ── */}
+              {/* ── STEP 5: Done / Payment & WhatsApp Confirmation ── */}
               {step === 'done' && (
                 <div className="text-center py-4">
                   <div className="w-14 h-14 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto mb-3 shadow-md shadow-emerald-500/10">
-                    <CheckCircle2 className="w-8 h-8 text-emerald-600" />
+                    {isVerifyingPayment ? (
+                      <Loader2 className="w-8 h-8 text-sky-600 animate-spin" />
+                    ) : (
+                      <CheckCircle2 className="w-8 h-8 text-emerald-600" />
+                    )}
                   </div>
                   <h3 className="text-lg font-extrabold text-slate-900 mb-1">
-                    {formDef?.isInspection ? 'Inspection Request Sent!' : 'Booking Request Sent!'}
+                    {isVerifyingPayment
+                      ? 'Verifying Payment...'
+                      : paymentResult?.paid
+                        ? 'Payment Confirmed & Booking Saved!'
+                        : formDef?.isInspection
+                          ? 'Inspection Request Sent!'
+                          : 'Your Quotation Is Ready!'}
                   </h3>
                   <p className="text-xs text-slate-500 mb-3 leading-relaxed">
-                    Thank you{formData.name ? `, ${formData.name}` : ''}. Your details have been prepared for WhatsApp at{' '}
-                    <a
-                      href={getWhatsAppUrl()}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="font-bold text-emerald-700 underline hover:text-emerald-800"
-                    >
-                      +94 71 156 9849
-                    </a>.
+                    {paymentResult?.paid ? (
+                      <>
+                        Thank you{formData.name ? `, ${formData.name}` : ''}. Your online payment of{' '}
+                        <span className="font-bold text-slate-800">
+                          LKR {(paymentResult.amountLkr || 0).toLocaleString()}
+                        </span>{' '}
+                        is confirmed.
+                      </>
+                    ) : !formDef?.isInspection ? (
+                      <>
+                        Thank you{formData.name ? `, ${formData.name}` : ''}. Choose how you&apos;d like to confirm your booking below.
+                      </>
+                    ) : (
+                      <>
+                        Thank you{formData.name ? `, ${formData.name}` : ''}. Your details have been prepared for WhatsApp at{' '}
+                        <a
+                          href={getWhatsAppUrl()}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-bold text-emerald-700 underline hover:text-emerald-800"
+                        >
+                          +94 71 156 9849
+                        </a>.
+                      </>
+                    )}
                   </p>
+
+                  {paymentError && (
+                    <div className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 mb-3 text-left">
+                      <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                      <span>{paymentError}</span>
+                    </div>
+                  )}
+
+                  {paymentResult && (
+                    <div className={`text-left text-xs rounded-xl p-3 mb-3 border ${paymentResult.paid ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-amber-50 border-amber-200 text-amber-900'}`}>
+                      <div className="flex items-center justify-between font-extrabold">
+                        <span>{paymentResult.paid ? 'Payment Status: PAID' : `Payment Status: ${paymentResult.paymentStatus || paymentResult.status}`}</span>
+                        {paymentResult.mode === 'test' && (
+                          <span className="px-2 py-0.5 rounded-full bg-white/80 border border-current text-[10px] uppercase">
+                            Sandbox Mode
+                          </span>
+                        )}
+                      </div>
+                      {paymentResult.reference && (
+                        <div className="text-[11px] mt-1">
+                          Reference: <span className="font-bold">{paymentResult.reference}</span>
+                        </div>
+                      )}
+                      {paymentResult.paymentId && (
+                        <div className="text-[11px]">
+                          Payment ID: <span className="font-mono">{paymentResult.paymentId}</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {emailStatus === 'sent' && (
+                    <div className="flex items-center justify-center gap-1.5 text-[11px] font-semibold text-sky-700 bg-sky-50 border border-sky-200 rounded-xl px-3 py-2 mb-3">
+                      <Mail className="w-3.5 h-3.5 shrink-0" />
+                      <span>Quotation email sent{formData.email ? ` to ${formData.email}` : ''} &amp; our team.</span>
+                    </div>
+                  )}
 
                   <div className="text-left text-xs bg-slate-50 border border-slate-200 rounded-xl p-3.5 mb-4 space-y-1 text-slate-700">
                     <div><span className="font-bold">Type:</span> {category === 'residential' ? 'Residential' : 'Corporate'}</div>
@@ -1246,7 +1532,11 @@ export default function Hero() {
                     {formData.role && <div><span className="font-bold">Authorized Person:</span> {formData.name} ({formData.role})</div>}
                     {!formData.role && formData.name && <div><span className="font-bold">Name:</span> {formData.name}</div>}
                     {formData.contact && <div><span className="font-bold">Contact:</span> {formData.contact}</div>}
-                    <div><span className="font-bold">Service Location:</span> {userLocation?.name || district} ({userLocation?.distanceKm || 0} km · {userLocation?.distanceCategory || 'Within 20 KM'})</div>
+                    {formData.email && <div><span className="font-bold">Email:</span> {formData.email}</div>}
+                    <div>
+                      <span className="font-bold">Service Location:</span> {userLocation?.name || district}
+                      {formDef?.isLongTerm && ` (${userLocation?.distanceKm || 0} km · ${userLocation?.distanceCategory || 'Within 20 KM'})`}
+                    </div>
                     <div><span className="font-bold">District / Province:</span> {district}{userLocation?.province ? ` (${userLocation.province})` : ''}</div>
                     {formDef && <div><span className="font-bold">Package:</span> {formDef.title}</div>}
                     {formData.date && (
@@ -1257,7 +1547,9 @@ export default function Hero() {
                     )}
                     {formData.cleanersCount && <div><span className="font-bold">Cleaners:</span> {formData.cleanersCount}</div>}
                     {formData.propertyDetails && <div><span className="font-bold">{category === 'corporate' ? 'Premises Details:' : 'Property Details:'}</span> {formData.propertyDetails}</div>}
-                    {formData.equipment?.length > 0 && <div><span className="font-bold">Equipment:</span> {formData.equipment.join(', ')}</div>}
+                    {formatEquipmentSummary(formData.equipment) && (
+                      <div><span className="font-bold">Equipment:</span> {formatEquipmentSummary(formData.equipment)}</div>
+                    )}
                     {formData.instructions && (
                       <div className="pt-1 border-t border-slate-200 mt-1">
                         <span className="font-bold">Scope / Special Requests:</span>
@@ -1270,8 +1562,7 @@ export default function Hero() {
                       </div>
                     )}
                     {!formDef?.isLongTerm && !formDef?.isInspection && formData.cleanersCount && (() => {
-                      const effectiveDist = userLocation?.distanceKm || formData.distance || userLocation?.distanceCategory || 10
-                      const est = getCustomizedEstimate(formData.cleanersCount, formData.equipment, effectiveDist)
+                      const est = getCustomizedEstimate(formData.cleanersCount, formData.equipment)
                       return (
                         <div className="pt-2 border-t border-slate-200 space-y-1">
                           <div className="flex items-center justify-between text-sky-800 font-black text-sm">
@@ -1280,25 +1571,52 @@ export default function Hero() {
                           </div>
                           <div className="text-[11px] text-slate-500 space-y-0.5">
                             <div>• Cleaners ({est.cleanersCount} × LKR {est.ratePerCleaner.toLocaleString()}): LKR {est.cleanerTotal.toLocaleString()}</div>
-                            {est.equipmentTotal > 0 && <div>• Additional Equipment ({est.eqCount} items): LKR {est.equipmentTotal.toLocaleString()}</div>}
-                            <div>• Transportation ({est.distanceText}): LKR {est.baseTransportRate.toLocaleString()}</div>
-                            {est.equipmentSurcharge > 0 && <div>• Equipment Transport Surcharge (&gt; 2 machines/ladders): LKR {est.equipmentSurcharge.toLocaleString()}</div>}
-                            <div>• 15% Profit Margin: LKR {est.margin.toLocaleString()}</div>
+                            {est.equipmentTotal > 0 && <div>• Equipment ({est.totalEquipmentUnits} {est.totalEquipmentUnits === 1 ? 'unit' : 'units'}): LKR {est.equipmentTotal.toLocaleString()}</div>}
+                            <div>• Transport Fee: LKR {est.totalTransportRate.toLocaleString()}</div>
+                            <div>• Service Fee: LKR {est.margin.toLocaleString()}</div>
                           </div>
                         </div>
                       )
                     })()}
                   </div>
 
-                  <a
-                    href={getWhatsAppUrl()}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full py-3.5 px-4 bg-[#25D366] hover:bg-[#20bd5a] text-white font-extrabold rounded-2xl shadow-lg shadow-emerald-600/30 hover:shadow-emerald-500/50 transition-all flex items-center justify-center gap-2 cursor-pointer text-sm mb-2.5 hover:-translate-y-0.5 active:translate-y-0"
-                  >
-                    <WhatsAppIcon className="w-5 h-5" />
-                    <span>Send via WhatsApp (+94 71 156 9849)</span>
-                  </a>
+                  {!formDef?.isInspection && !paymentResult?.paid ? (
+                    <div className="flex flex-col gap-2.5 mb-2.5">
+                      <button
+                        type="button"
+                        onClick={handlePayOnline}
+                        disabled={isStartingPayment}
+                        className="w-full py-3.5 px-4 bg-sky-600 hover:bg-sky-500 disabled:bg-sky-400 text-white font-extrabold rounded-2xl shadow-lg shadow-sky-600/30 hover:shadow-sky-500/50 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed text-sm hover:-translate-y-0.5 active:translate-y-0"
+                      >
+                        {isStartingPayment ? (
+                          <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+                        ) : (
+                          <CreditCard className="w-5 h-5 shrink-0" />
+                        )}
+                        <span>{isStartingPayment ? 'Connecting to Payments.lk...' : 'Pay Online (Card / LankaQR)'}</span>
+                      </button>
+
+                      <a
+                        href={getWhatsAppUrl()}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="w-full py-3.5 px-4 bg-[#25D366] hover:bg-[#20bd5a] text-white font-extrabold rounded-2xl shadow-lg shadow-emerald-600/30 hover:shadow-emerald-500/50 transition-all flex items-center justify-center gap-2 cursor-pointer text-sm hover:-translate-y-0.5 active:translate-y-0"
+                      >
+                        <WhatsAppIcon className="w-5 h-5" />
+                        <span>Book via WhatsApp (+94 71 156 9849)</span>
+                      </a>
+                    </div>
+                  ) : (
+                    <a
+                      href={getWhatsAppUrl()}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full py-3.5 px-4 bg-[#25D366] hover:bg-[#20bd5a] text-white font-extrabold rounded-2xl shadow-lg shadow-emerald-600/30 hover:shadow-emerald-500/50 transition-all flex items-center justify-center gap-2 cursor-pointer text-sm mb-2.5 hover:-translate-y-0.5 active:translate-y-0"
+                    >
+                      <WhatsAppIcon className="w-5 h-5" />
+                      <span>Send via WhatsApp (+94 71 156 9849)</span>
+                    </a>
+                  )}
 
                   <button
                     onClick={reset}

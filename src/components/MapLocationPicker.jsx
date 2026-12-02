@@ -251,7 +251,6 @@ export default function MapLocationPicker({
   const mapInstanceRef = useRef(null)
   const markerRef = useRef(null)
   const hubMarkerRef = useRef(null)
-  const circleRef = useRef(null)
   const geocoderRef = useRef(null)
 
   // Parse Google Geocoder address components
@@ -409,19 +408,6 @@ export default function MapLocationPicker({
         })
         mapInstanceRef.current = map
 
-        // 20 KM Service Radius Circle
-        const circle = new maps.Circle({
-          strokeColor: '#0284c7',
-          strokeOpacity: 0.85,
-          strokeWeight: 2,
-          fillColor: '#38bdf8',
-          fillOpacity: 0.12,
-          map,
-          center: { lat: COLOMBO_HUB.lat, lng: COLOMBO_HUB.lng },
-          radius: 20000,
-        })
-        circleRef.current = circle
-
         // Custom Hub Icon
         const hubIcon = {
           url:
@@ -470,7 +456,7 @@ export default function MapLocationPicker({
             <div style="font-family: inherit; font-size: 12px; line-height: 1.4; padding: 2px 4px;">
               <div style="font-weight: 800; color: #0369a1;">★ Safeguard Service Hub</div>
               <div style="color: #334155; margin-top: 3px; font-weight: 600;">14/1/A, Kandy Road, Kadawatha</div>
-              <div style="color: #64748b; font-size: 10px; margin-top: 2px;">20 KM Radius origin point</div>
+              <div style="color: #64748b; font-size: 10px; margin-top: 2px;">Safeguard Operations Hub</div>
             </div>
           `,
         })
@@ -723,9 +709,7 @@ export default function MapLocationPicker({
         {/* ── LIVE ADDRESS SUGGESTIONS DROPDOWN ── */}
         {showSuggestions && suggestions.length > 0 && (
           <div className="absolute z-50 left-0 right-0 top-full mt-1.5 bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden divide-y divide-slate-100 max-h-64 overflow-y-auto">
-            {suggestions.map((item, idx) => {
-              const d = calculateDistanceKm(COLOMBO_HUB.lat, COLOMBO_HUB.lng, item.lat, item.lng)
-              return (
+            {suggestions.map((item, idx) => (
                 <button
                   key={`${item.name}-${item.lat}-${idx}`}
                   type="button"
@@ -739,18 +723,8 @@ export default function MapLocationPicker({
                       <div className="text-[11px] text-slate-500 truncate">{item.secondary}</div>
                     </div>
                   </div>
-                  <span
-                    className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full shrink-0 ${
-                      d <= 20
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : 'bg-sky-100 text-sky-800'
-                    }`}
-                  >
-                    {d} km · {d <= 20 ? 'Within 20 km' : 'Beyond 20 km'}
-                  </span>
                 </button>
-              )
-            })}
+              ))}
           </div>
         )}
       </div>
@@ -789,10 +763,6 @@ export default function MapLocationPicker({
         {/* Map Legend Overlay */}
         <div className="absolute top-2 left-2 z-10 pointer-events-none flex flex-wrap gap-1">
           <div className="px-2 py-0.5 rounded-md bg-white/95 backdrop-blur-xs border border-slate-200 text-[10px] font-bold text-slate-700 shadow-xs flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full border border-sky-500 bg-sky-200" />
-            <span>20 km Radius Zone</span>
-          </div>
-          <div className="px-2 py-0.5 rounded-md bg-white/95 backdrop-blur-xs border border-slate-200 text-[10px] font-bold text-slate-700 shadow-xs flex items-center gap-1">
             <span className="text-sky-600 font-black">★</span>
             <span>Kadawatha Hub</span>
           </div>
@@ -808,7 +778,7 @@ export default function MapLocationPicker({
         </div>
       </div>
 
-      {/* ── LIVE LOCATION & DISTANCE STATUS CARD ── */}
+      {/* ── LIVE LOCATION & STATUS CARD ── */}
       {!currentLoc ? (
         <div className="rounded-2xl border-2 border-dashed border-sky-300 bg-sky-50/70 p-4 text-center space-y-1.5">
           <div className="flex items-center justify-center gap-1.5 text-xs font-bold text-sky-900">
@@ -816,7 +786,7 @@ export default function MapLocationPicker({
             <span>Please Select Your Location</span>
           </div>
           <p className="text-xs text-slate-500 max-w-sm mx-auto leading-relaxed">
-            Search your street address, town, or tap the map to calculate service distance &amp; rates.
+            Search your street address, town, or tap the map to check service availability in your area.
           </p>
         </div>
       ) : (
@@ -832,22 +802,6 @@ export default function MapLocationPicker({
                 {' · '}
                 <span>{currentLoc.province}</span>
               </p>
-            </div>
-
-            {/* Distance Badge */}
-            <div className="text-right shrink-0">
-              <div className="text-lg sm:text-xl font-black text-sky-800 leading-none">
-                {currentLoc.distanceKm} <span className="text-xs font-bold text-slate-600">km</span>
-              </div>
-              <span
-                className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider ${
-                  currentLoc.distanceCategory === 'Within 20 KM'
-                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                    : 'bg-sky-100 text-sky-800 border border-sky-300'
-                }`}
-              >
-                {currentLoc.distanceCategory === 'Within 20 KM' ? 'Within 20 km' : 'Beyond 20 km'}
-              </span>
             </div>
           </div>
 
