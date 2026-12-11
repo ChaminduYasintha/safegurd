@@ -2,9 +2,9 @@ import Navbar from './components/Navbar'
 import Hero from './components/Hero'
 import Services from './components/Services'
 import Packages from './components/Packages'
-import VideoGallery from './components/VideoGallery'
+// import VideoGallery from './components/VideoGallery'
 import About from './components/About'
-import Testimonials from './components/Testimonials'
+// import Testimonials from './components/Testimonials'
 import Contact from './components/Contact'
 import Footer from './components/Footer'
 import WhatsAppButton from './components/WhatsAppButton'
@@ -21,9 +21,9 @@ function App() {
         <Hero />
         <Services onBookNow={scrollToQuote} />
         <Packages onBookNow={scrollToQuote} />
-        <VideoGallery />
+        {/* <VideoGallery /> */}
         <About onBookNow={scrollToQuote} />
-        <Testimonials />
+        {/* <Testimonials /> */}
         <Contact />
       </main>
       <Footer />

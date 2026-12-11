@@ -6,8 +6,8 @@ const quickLinks = [
   { label: 'Our Services', href: '#services' },
   { label: 'Cleaning Packages', href: '#packages' },
   { label: 'Why Safeguard', href: '#why-us' },
-  { label: 'Cleaning Videos', href: '#videos' },
-  { label: 'Customer Reviews', href: '#testimonials' },
+  // { label: 'Cleaning Videos', href: '#videos' },
+  // { label: 'Customer Reviews', href: '#testimonials' },
   { label: 'Contact Us', href: '#contact' },
 ]
 

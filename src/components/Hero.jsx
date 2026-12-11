@@ -471,7 +471,9 @@ export default function Hero() {
         .then(data => {
           setIsVerifyingPayment(false)
           if (data?.ok) {
-            const paid = data.status === 'completed' || data.paymentStatus === 'succeeded'
+            const paid =
+              ['completed', 'complete', 'paid', 'succeeded'].includes(String(data.status || '').toLowerCase()) ||
+              String(data.paymentStatus || '').toLowerCase() === 'succeeded'
             const resultObj = {
               paid,
               checkoutId: data.checkoutId,
