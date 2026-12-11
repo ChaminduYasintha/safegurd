@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react'
-import { ArrowRight, Phone, ChevronLeft, CheckCircle2, MapPin, AlertCircle, ClipboardCheck, CreditCard, Loader2, Mail } from 'lucide-react'
+import { useState } from 'react'
+import { ArrowRight, Phone, ChevronLeft, CheckCircle2, MapPin, AlertCircle, ClipboardCheck, Loader2, Mail } from 'lucide-react'
 import heroBgImg from '../assets/hero_bg.jpg'
 import MapLocationPicker, { COLOMBO_HUB, calculateDistanceKm } from './MapLocationPicker'
 
@@ -402,10 +402,6 @@ export default function Hero() {
   const [userLocation, setUserLocation] = useState(null)
   const [subService, setSubService] = useState(null)
   const [formData, setFormData] = useState({})
-  const [isStartingPayment, setIsStartingPayment] = useState(false)
-  const [paymentError, setPaymentError] = useState(null)
-  const [paymentResult, setPaymentResult] = useState(null)
-  const [isVerifyingPayment, setIsVerifyingPayment] = useState(false)
   const [emailStatus, setEmailStatus] = useState(null)
 
   const sendQuotationEmail = async (payload, paymentMeta = null) => {
@@ -428,84 +424,6 @@ export default function Hero() {
       setEmailStatus('error')
     }
   }
-
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search)
-    const payStatus = params.get('payment')
-    if (!payStatus) return
-
-    let pending = null
-    try {
-      const raw = sessionStorage.getItem('safeguard_pending_payment')
-      if (raw) pending = JSON.parse(raw)
-    } catch {
-      pending = null
-    }
-
-    window.history.replaceState({}, '', window.location.pathname)
-    setTimeout(() => {
-      document.getElementById('quote-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    }, 150)
-
-    if (!pending) return
-
-    setCategory(pending.category || null)
-    setSubService(pending.subService || null)
-    setDistrict(pending.district || '')
-    setUserLocation(pending.userLocation || null)
-    setFormData(pending.formData || {})
-
-    if (payStatus === 'cancelled') {
-      setStep('done')
-      setPaymentError('Payment was cancelled. You can retry online payment or book via WhatsApp.')
-      return
-    }
-
-    if (payStatus === 'success') {
-      setStep('done')
-      if (!pending.checkoutId) return
-
-      setIsVerifyingPayment(true)
-      fetch(`/api/verify-checkout.php?id=${encodeURIComponent(pending.checkoutId)}`)
-        .then(r => r.json())
-        .then(data => {
-          setIsVerifyingPayment(false)
-          if (data?.ok) {
-            const paid =
-              ['completed', 'complete', 'paid', 'succeeded'].includes(String(data.status || '').toLowerCase()) ||
-              String(data.paymentStatus || '').toLowerCase() === 'succeeded'
-            const resultObj = {
-              paid,
-              checkoutId: data.checkoutId,
-              paymentId: data.paymentId,
-              reference: data.reference || pending.reference,
-              amountLkr: data.amountLkr || pending.amountLkr,
-              status: data.status,
-              paymentStatus: data.paymentStatus,
-              mode: data.mode || 'test',
-            }
-            setPaymentResult(resultObj)
-
-            const emailKey = `safeguard_emailed_${pending.checkoutId}`
-            if (paid && !sessionStorage.getItem(emailKey)) {
-              sessionStorage.setItem(emailKey, '1')
-              sendQuotationEmail(
-                {
-                  category: pending.category,
-                  subService: pending.subService,
-                  formData: pending.formData,
-                  userLocation: pending.userLocation,
-                },
-                resultObj
-              )
-            }
-          }
-        })
-        .catch(() => {
-          setIsVerifyingPayment(false)
-        })
-    }
-  }, [])
 
   const isWestern = userLocation?.isWestern ?? (district ? WESTERN_DISTRICTS.includes(district) : false)
 
@@ -538,7 +456,7 @@ export default function Hero() {
   }
 
   const goBack = () => {
-    if (step === 'done' && hasContact && !paymentResult?.paid) { setPaymentError(null); setStep('contact') }
+    if (step === 'done' && hasContact) { setStep('contact') }
     else if (step === 'contact') { setStep('form') }
     else if (step === 'form') { setSubService(null); setStep('subservice') }
     else if (step === 'subservice') { setStep('location') }
@@ -593,11 +511,6 @@ export default function Hero() {
     }
     if (formData.email) {
       lines.push(`📧 *Email:* ${formData.email}`)
-    }
-    if (paymentResult?.paid) {
-      lines.push(
-        `💳 *Payment Status:* CONFIRMED (${paymentResult.reference}${paymentResult.mode === 'test' ? ' · Sandbox' : ''})`
-      )
     }
 
     lines.push(
@@ -674,7 +587,6 @@ export default function Hero() {
 
   const handleSendQuotationAndContinue = async (e) => {
     e.preventDefault()
-    setPaymentError(null)
     await sendQuotationEmail({ category, subService, formData, userLocation }, null)
     setStep('done')
   }
@@ -690,46 +602,6 @@ export default function Hero() {
     }
   }
 
-  const handlePayOnline = async () => {
-    setPaymentError(null)
-    setIsStartingPayment(true)
-    try {
-      const res = await fetch('/api/create-checkout.php', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          category,
-          subService,
-          formData,
-          userLocation,
-          origin: window.location.origin,
-        }),
-      })
-      const data = await res.json()
-      if (!res.ok || !data?.ok || !data?.checkoutUrl) {
-        throw new Error(data?.error || 'Unable to start online payment. Please try again.')
-      }
-
-      sessionStorage.setItem(
-        'safeguard_pending_payment',
-        JSON.stringify({
-          category,
-          subService,
-          district,
-          userLocation,
-          formData,
-          checkoutId: data.checkoutId,
-          reference: data.reference,
-          amountLkr: data.amountLkr,
-        })
-      )
-      window.location.href = data.checkoutUrl
-    } catch (err) {
-      setPaymentError(err?.message || 'Unable to connect to payment gateway.')
-      setIsStartingPayment(false)
-    }
-  }
-
   const reset = () => {
     setStep('category')
     setCategory(null)
@@ -737,16 +609,7 @@ export default function Hero() {
     setUserLocation(null)
     setSubService(null)
     setFormData({})
-    setPaymentResult(null)
-    setPaymentError(null)
     setEmailStatus(null)
-    setIsVerifyingPayment(false)
-    setIsStartingPayment(false)
-    try {
-      sessionStorage.removeItem('safeguard_pending_payment')
-    } catch {
-      // ignore storage errors
-    }
   }
 
   /* progress */
@@ -1181,7 +1044,7 @@ export default function Hero() {
               </div>
 
               {/* Back button */}
-              {(step === 'location' || step === 'subservice' || step === 'form' || step === 'contact' || (step === 'done' && hasContact && !paymentResult?.paid)) && (
+              {(step === 'location' || step === 'subservice' || step === 'form' || step === 'contact' || (step === 'done' && hasContact)) && (
                 <button onClick={goBack} className="flex items-center gap-1 text-xs font-bold text-slate-500 hover:text-sky-600 mb-3 cursor-pointer transition-colors">
                   <ChevronLeft className="w-4 h-4" /> Back
                 </button>
@@ -1444,37 +1307,19 @@ export default function Hero() {
                 </>
               )}
 
-              {/* ── STEP 5: Done / Payment & WhatsApp Confirmation ── */}
+              {/* ── STEP 5: Done / WhatsApp Confirmation ── */}
               {step === 'done' && (
                 <div className="text-center py-4">
                   <div className="w-14 h-14 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto mb-3 shadow-md shadow-emerald-500/10">
-                    {isVerifyingPayment ? (
-                      <Loader2 className="w-8 h-8 text-sky-600 animate-spin" />
-                    ) : (
-                      <CheckCircle2 className="w-8 h-8 text-emerald-600" />
-                    )}
+                    <CheckCircle2 className="w-8 h-8 text-emerald-600" />
                   </div>
                   <h3 className="text-lg font-extrabold text-slate-900 mb-1">
-                    {isVerifyingPayment
-                      ? 'Verifying Payment...'
-                      : paymentResult?.paid
-                        ? 'Payment Confirmed & Booking Saved!'
-                        : formDef?.isInspection
-                          ? 'Inspection Request Sent!'
-                          : 'Your Quotation Is Ready!'}
+                    {formDef?.isInspection ? 'Inspection Request Sent!' : 'Your Quotation Is Ready!'}
                   </h3>
                   <p className="text-xs text-slate-500 mb-3 leading-relaxed">
-                    {paymentResult?.paid ? (
+                    {!formDef?.isInspection ? (
                       <>
-                        Thank you{formData.name ? `, ${formData.name}` : ''}. Your online payment of{' '}
-                        <span className="font-bold text-slate-800">
-                          LKR {(paymentResult.amountLkr || 0).toLocaleString()}
-                        </span>{' '}
-                        is confirmed.
-                      </>
-                    ) : !formDef?.isInspection ? (
-                      <>
-                        Thank you{formData.name ? `, ${formData.name}` : ''}. Choose how you&apos;d like to confirm your booking below.
+                        Thank you{formData.name ? `, ${formData.name}` : ''}. Confirm your booking via WhatsApp below.
                       </>
                     ) : (
                       <>
@@ -1490,36 +1335,6 @@ export default function Hero() {
                       </>
                     )}
                   </p>
-
-                  {paymentError && (
-                    <div className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 mb-3 text-left">
-                      <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                      <span>{paymentError}</span>
-                    </div>
-                  )}
-
-                  {paymentResult && (
-                    <div className={`text-left text-xs rounded-xl p-3 mb-3 border ${paymentResult.paid ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-amber-50 border-amber-200 text-amber-900'}`}>
-                      <div className="flex items-center justify-between font-extrabold">
-                        <span>{paymentResult.paid ? 'Payment Status: PAID' : `Payment Status: ${paymentResult.paymentStatus || paymentResult.status}`}</span>
-                        {paymentResult.mode === 'test' && (
-                          <span className="px-2 py-0.5 rounded-full bg-white/80 border border-current text-[10px] uppercase">
-                            Sandbox Mode
-                          </span>
-                        )}
-                      </div>
-                      {paymentResult.reference && (
-                        <div className="text-[11px] mt-1">
-                          Reference: <span className="font-bold">{paymentResult.reference}</span>
-                        </div>
-                      )}
-                      {paymentResult.paymentId && (
-                        <div className="text-[11px]">
-                          Payment ID: <span className="font-mono">{paymentResult.paymentId}</span>
-                        </div>
-                      )}
-                    </div>
-                  )}
 
                   {emailStatus === 'sent' && (
                     <div className="flex items-center justify-center gap-1.5 text-[11px] font-semibold text-sky-700 bg-sky-50 border border-sky-200 rounded-xl px-3 py-2 mb-3">
@@ -1582,43 +1397,15 @@ export default function Hero() {
                     })()}
                   </div>
 
-                  {!formDef?.isInspection && !paymentResult?.paid ? (
-                    <div className="flex flex-col gap-2.5 mb-2.5">
-                      <button
-                        type="button"
-                        onClick={handlePayOnline}
-                        disabled={isStartingPayment}
-                        className="w-full py-3.5 px-4 bg-sky-600 hover:bg-sky-500 disabled:bg-sky-400 text-white font-extrabold rounded-2xl shadow-lg shadow-sky-600/30 hover:shadow-sky-500/50 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed text-sm hover:-translate-y-0.5 active:translate-y-0"
-                      >
-                        {isStartingPayment ? (
-                          <Loader2 className="w-5 h-5 animate-spin shrink-0" />
-                        ) : (
-                          <CreditCard className="w-5 h-5 shrink-0" />
-                        )}
-                        <span>{isStartingPayment ? 'Connecting to Payments.lk...' : 'Pay Online (Card / LankaQR)'}</span>
-                      </button>
-
-                      <a
-                        href={getWhatsAppUrl()}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="w-full py-3.5 px-4 bg-[#25D366] hover:bg-[#20bd5a] text-white font-extrabold rounded-2xl shadow-lg shadow-emerald-600/30 hover:shadow-emerald-500/50 transition-all flex items-center justify-center gap-2 cursor-pointer text-sm hover:-translate-y-0.5 active:translate-y-0"
-                      >
-                        <WhatsAppIcon className="w-5 h-5" />
-                        <span>Book via WhatsApp (+94 71 156 9849)</span>
-                      </a>
-                    </div>
-                  ) : (
-                    <a
-                      href={getWhatsAppUrl()}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="w-full py-3.5 px-4 bg-[#25D366] hover:bg-[#20bd5a] text-white font-extrabold rounded-2xl shadow-lg shadow-emerald-600/30 hover:shadow-emerald-500/50 transition-all flex items-center justify-center gap-2 cursor-pointer text-sm mb-2.5 hover:-translate-y-0.5 active:translate-y-0"
-                    >
-                      <WhatsAppIcon className="w-5 h-5" />
-                      <span>Send via WhatsApp (+94 71 156 9849)</span>
-                    </a>
-                  )}
+                  <a
+                    href={getWhatsAppUrl()}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full py-3.5 px-4 bg-[#25D366] hover:bg-[#20bd5a] text-white font-extrabold rounded-2xl shadow-lg shadow-emerald-600/30 hover:shadow-emerald-500/50 transition-all flex items-center justify-center gap-2 cursor-pointer text-sm mb-2.5 hover:-translate-y-0.5 active:translate-y-0"
+                  >
+                    <WhatsAppIcon className="w-5 h-5" />
+                    <span>{!formDef?.isInspection ? 'Book via WhatsApp (+94 71 156 9849)' : 'Send via WhatsApp (+94 71 156 9849)'}</span>
+                  </a>
 
                   <button
                     onClick={reset}

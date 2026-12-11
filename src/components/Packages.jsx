@@ -1,15 +1,5 @@
 import { useState } from 'react'
-import { Check, Sparkles, ArrowRight, Home, Building2, Wrench, MapPin, ClipboardCheck, Calculator } from 'lucide-react'
-
-const EQUIPMENT_LIST = [
-  'Vacuum Cleaner',
-  'Scrubbing Machine',
-  'High-Pressure Cleaning Machine',
-  'Sofa Shampoo Cleaning Machine',
-  'Steam Cleaning Machine',
-  'Grass Cutting Machine',
-  'Ladder',
-]
+import { Check, Sparkles, ArrowRight, Home, Building2, MapPin, ClipboardCheck, Calculator } from 'lucide-react'
 
 const PACKAGE_GROUPS = {
   residential: {
@@ -27,7 +17,7 @@ const PACKAGE_GROUPS = {
           'Cleaning chemicals & standard tools included',
           'Optional add-on equipment with customizable unit quantities',
           'Choose your cleaning date, arrival time & specific scope of work',
-          'Instant quote emailed to you with Online Payment (Card / LankaQR) or WhatsApp booking',
+          'Instant quote emailed to you with easy WhatsApp booking',
         ],
         quoteMode: 'Instant Quotation · Calculated in Booking Form',
         ctaLabel: 'Get Instant Quote',
@@ -64,7 +54,7 @@ const PACKAGE_GROUPS = {
           'Monthly Plans: Once a Month or Twice a Month',
           'All cleaning chemicals & standard equipment included on every visit',
           'Location-based contract tiers (within & beyond 20 km from our Kadawatha hub)',
-          'Instant quote emailed with Online Payment or WhatsApp confirmation',
+          'Instant quote emailed with easy WhatsApp confirmation',
         ],
         quoteMode: 'Instant Agreement Rate · Weekly & Monthly Options',
         ctaLabel: 'Get Contract Quote',
@@ -88,7 +78,7 @@ const PACKAGE_GROUPS = {
           'Commercial-grade chemicals & standard tools included',
           'Optional heavy & specialized machines with customizable unit quantities',
           'Specify premises size, arrival time & custom commercial scope of work',
-          'Instant quote emailed with Online Payment (Card / LankaQR) or WhatsApp booking',
+          'Instant quote emailed with easy WhatsApp booking',
         ],
         quoteMode: 'Instant Quotation · Calculated in Booking Form',
         ctaLabel: 'Get Instant Quote',
@@ -271,35 +261,6 @@ export default function Packages({ onBookNow }) {
           ))}
         </div>
 
-        {/* Available Add-On Equipment Bar */}
-        <div className="mt-12 rounded-3xl bg-white border border-slate-200/80 shadow-sm p-6 sm:p-7">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-sky-50 border border-sky-200 text-sky-600 flex items-center justify-center shrink-0">
-                <Wrench className="w-4 h-4" />
-              </div>
-              <div>
-                <h3 className="text-base font-extrabold text-slate-900">
-                  Available Add-On Equipment (Customized Packages)
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Select exact unit quantities for any specialized machine directly inside the quote calculator.
-                </p>
-              </div>
-            </div>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {EQUIPMENT_LIST.map((item) => (
-              <span
-                key={item}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-700"
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-sky-500 shrink-0" />
-                <span>{item}</span>
-              </span>
-            ))}
-          </div>
-        </div>
       </div>
     </section>
   )
