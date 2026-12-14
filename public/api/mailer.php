@@ -42,6 +42,7 @@ function sendSmtpEmail(array $config, string $toEmail, string $subject, string $
   $transport = $encryption === 'ssl' ? "ssl://$host:$port" : "tcp://$host:$port";
   $context   = stream_context_create([
     'ssl' => [
+      'peer_name'         => $host,
       'verify_peer'       => true,
       'verify_peer_name'  => true,
       'allow_self_signed' => false,
@@ -62,7 +63,9 @@ function sendSmtpEmail(array $config, string $toEmail, string $subject, string $
 
     if ($encryption === 'tls') {
       smtpSendCommand($socket, 'STARTTLS', [220]);
-      if (!@stream_socket_enable_crypto($socket, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)) {
+      $cryptoMethod = STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT
+        | (defined('STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT') ? STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT : 0);
+      if (!@stream_socket_enable_crypto($socket, true, $cryptoMethod)) {
         throw new RuntimeException('Failed to establish STARTTLS encryption.');
       }
       smtpSendCommand($socket, "EHLO $ehloHost", [250]);
@@ -152,8 +155,8 @@ function buildQuotationEmailHtml(array $payload, array $pricing, bool $isAdmin, 
   $addRow = function (string $label, string $value) use (&$rowsHtml) {
     if ($value === '') return;
     $rowsHtml .= '<tr>'
-      . '<td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;color:#64748b;font-size:13px;width:40%;">' . h($label) . '</td>'
-      . '<td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;color:#0f172a;font-size:13px;font-weight:600;">' . h($value) . '</td>'
+      . '<td class="detail-label" style="padding:10px 14px;border-bottom:1px solid #e2e8f0;color:#64748b;font-size:13px;width:38%;vertical-align:top;">' . h($label) . '</td>'
+      . '<td class="detail-value" style="padding:10px 14px;border-bottom:1px solid #e2e8f0;color:#0f172a;font-size:13px;font-weight:600;vertical-align:top;word-break:break-word;">' . h($value) . '</td>'
       . '</tr>';
   };
 
@@ -178,7 +181,7 @@ function buildQuotationEmailHtml(array $payload, array $pricing, bool $isAdmin, 
 
   $pricingHtml = '';
   if (!empty($pricing['isInspection'])) {
-    $pricingHtml = '<div style="margin-top:18px;padding:14px 16px;background:#f0f9ff;border:1px solid #bae6fd;border-radius:10px;color:#075985;font-size:13px;font-weight:600;">'
+    $pricingHtml = '<div style="margin-top:18px;padding:14px 16px;background:#f0f9ff;border:1px solid #bae6fd;border-radius:10px;color:#075985;font-size:13px;font-weight:600;line-height:1.5;">'
       . 'A site inspection is compulsory before providing a final quotation. Our team will contact you shortly.'
       . '</div>';
   } elseif (!empty($pricing['isLongTerm'])) {
@@ -189,52 +192,74 @@ function buildQuotationEmailHtml(array $payload, array $pricing, bool $isAdmin, 
       . '</div>';
   } elseif ((int)$pricing['amountLkr'] > 0) {
     $breakdownRows = '<tr>'
-      . '<td style="padding:6px 0;color:#334155;font-size:13px;">Cleaners (' . (int)$pricing['cleanersCount'] . ' &times; LKR ' . number_format((int)$pricing['ratePerCleaner']) . ')</td>'
-      . '<td style="padding:6px 0;color:#0f172a;font-size:13px;font-weight:700;text-align:right;">LKR ' . number_format((int)$pricing['cleanerTotal']) . '</td>'
+      . '<td style="padding:7px 0;color:#334155;font-size:13px;vertical-align:top;">Cleaners (' . (int)$pricing['cleanersCount'] . ' &times; LKR ' . number_format((int)$pricing['ratePerCleaner']) . ')</td>'
+      . '<td style="padding:7px 0 7px 12px;color:#0f172a;font-size:13px;font-weight:700;text-align:right;white-space:nowrap;vertical-align:top;">LKR ' . number_format((int)$pricing['cleanerTotal']) . '</td>'
       . '</tr>';
 
     foreach ($pricing['selectedEquipment'] as $eq) {
       $breakdownRows .= '<tr>'
-        . '<td style="padding:6px 0;color:#334155;font-size:13px;">' . h($eq['name']) . ' (&times;' . (int)$eq['count'] . ' &times; LKR ' . number_format((int)$eq['unitPrice']) . ')</td>'
-        . '<td style="padding:6px 0;color:#0f172a;font-size:13px;font-weight:700;text-align:right;">+ LKR ' . number_format((int)$eq['subtotal']) . '</td>'
+        . '<td style="padding:7px 0;color:#334155;font-size:13px;vertical-align:top;">' . h($eq['name']) . ' (&times;' . (int)$eq['count'] . ' &times; LKR ' . number_format((int)$eq['unitPrice']) . ')</td>'
+        . '<td style="padding:7px 0 7px 12px;color:#0f172a;font-size:13px;font-weight:700;text-align:right;white-space:nowrap;vertical-align:top;">+ LKR ' . number_format((int)$eq['subtotal']) . '</td>'
         . '</tr>';
     }
 
     $breakdownRows .= '<tr>'
-      . '<td style="padding:6px 0;color:#334155;font-size:13px;">Transport Fee</td>'
-      . '<td style="padding:6px 0;color:#0f172a;font-size:13px;font-weight:700;text-align:right;">+ LKR ' . number_format((int)$pricing['totalTransportRate']) . '</td>'
+      . '<td style="padding:7px 0;color:#334155;font-size:13px;vertical-align:top;">Transport Fee</td>'
+      . '<td style="padding:7px 0 7px 12px;color:#0f172a;font-size:13px;font-weight:700;text-align:right;white-space:nowrap;vertical-align:top;">+ LKR ' . number_format((int)$pricing['totalTransportRate']) . '</td>'
       . '</tr>';
 
     $breakdownRows .= '<tr>'
-      . '<td style="padding:6px 0;color:#64748b;font-size:13px;border-top:1px solid #e2e8f0;padding-top:8px;">Service Fee</td>'
-      . '<td style="padding:6px 0;color:#334155;font-size:13px;font-weight:600;text-align:right;border-top:1px solid #e2e8f0;padding-top:8px;">+ LKR ' . number_format((int)$pricing['serviceFee']) . '</td>'
+      . '<td style="padding:9px 0 6px;color:#64748b;font-size:13px;border-top:1px solid #cbd5e1;vertical-align:top;">Service Fee</td>'
+      . '<td style="padding:9px 0 6px 12px;color:#334155;font-size:13px;font-weight:600;text-align:right;border-top:1px solid #cbd5e1;white-space:nowrap;vertical-align:top;">+ LKR ' . number_format((int)$pricing['serviceFee']) . '</td>'
       . '</tr>';
 
-    $pricingHtml = '<div style="margin-top:18px;padding:16px;background:#f0f9ff;border:1px solid #bae6fd;border-radius:12px;">'
-      . '<div style="font-size:11px;font-weight:800;color:#0369a1;letter-spacing:0.06em;text-transform:uppercase;margin-bottom:10px;">Price Breakdown</div>'
-      . '<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">' . $breakdownRows . '</table>'
-      . '<div style="margin-top:12px;padding-top:12px;border-top:2px solid #7dd3fc;display:flex;justify-content:space-between;align-items:center;">'
-      . '<span style="font-size:14px;font-weight:800;color:#0f172a;">Total Quotation</span>'
-      . '<span style="font-size:20px;font-weight:900;color:#0369a1;float:right;">LKR ' . number_format((int)$pricing['amountLkr']) . '</span>'
-      . '</div>'
+    $totalRow = '<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="border-collapse:collapse;margin-top:10px;border-top:2px solid #7dd3fc;">'
+      . '<tr>'
+      . '<td style="padding-top:12px;font-size:14px;font-weight:800;color:#0f172a;vertical-align:middle;">Total Quotation</td>'
+      . '<td class="total-amount" style="padding-top:12px;padding-left:12px;font-size:20px;font-weight:900;color:#0369a1;text-align:right;white-space:nowrap;vertical-align:middle;">LKR ' . number_format((int)$pricing['amountLkr']) . '</td>'
+      . '</tr>'
+      . '</table>';
+
+    $pricingHtml = '<div class="pricing-box" style="margin-top:18px;padding:16px;background:#f0f9ff;border:1px solid #bae6fd;border-radius:12px;">'
+      . '<div style="font-size:11px;font-weight:800;color:#0369a1;letter-spacing:0.06em;text-transform:uppercase;margin-bottom:8px;">Price Breakdown</div>'
+      . '<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="border-collapse:collapse;">' . $breakdownRows . '</table>'
+      . $totalRow
       . '</div>';
   }
 
-  return '<!DOCTYPE html><html><body style="margin:0;padding:24px;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif;color:#0f172a;">'
-    . '<div style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0;">'
-    . '<div style="background:#0c1929;padding:22px 24px;color:#ffffff;">'
-    . '<div style="font-size:18px;font-weight:800;letter-spacing:0.02em;">Safeguard Cleaning Services (Pvt) Ltd</div>'
-    . '<div style="font-size:12px;color:#94a3b8;margin-top:4px;">14/1/A, Kandy Road, Kadawatha &middot; +94 71 156 9849</div>'
-    . '</div>'
-    . '<div style="padding:24px;">'
+  return '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">'
+    . '<style>'
+    . 'body{margin:0;padding:0;background:#f1f5f9;-webkit-text-size-adjust:100%;}'
+    . '@media only screen and (max-width:600px){'
+    . '  .email-wrapper{padding:12px 8px !important;}'
+    . '  .email-header{padding:18px 16px !important;}'
+    . '  .email-body{padding:18px 16px !important;}'
+    . '  .email-title{font-size:18px !important;}'
+    . '  .detail-label{display:block !important;width:100% !important;padding:8px 12px 2px !important;border-bottom:none !important;font-size:11px !important;text-transform:uppercase;letter-spacing:0.04em;}'
+    . '  .detail-value{display:block !important;width:100% !important;padding:0 12px 10px !important;font-size:14px !important;}'
+    . '  .pricing-box{padding:14px 12px !important;}'
+    . '  .total-amount{font-size:18px !important;}'
+    . '}'
+    . '</style></head>'
+    . '<body style="margin:0;padding:0;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif;color:#0f172a;">'
+    . '<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background:#f1f5f9;">'
+    . '<tr><td align="center" class="email-wrapper" style="padding:24px 16px;">'
+    . '<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="max-width:600px;width:100%;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0;">'
+    . '<tr><td class="email-header" style="background:#0c1929;padding:22px 24px;color:#ffffff;">'
+    . '<div style="font-size:18px;font-weight:800;letter-spacing:0.02em;line-height:1.3;">Safeguard Cleaning Services (Pvt) Ltd</div>'
+    . '<div style="font-size:12px;color:#cbd5e1;margin-top:6px;line-height:1.5;">14/1/A, Kandy Road, Kadawatha &middot; <a href="tel:+94775305650" style="color:#38bdf8;text-decoration:none;font-weight:700;">+94 77 530 5650</a></div>'
+    . '</td></tr>'
+    . '<tr><td class="email-body" style="padding:24px;">'
     . '<span style="display:inline-block;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:800;background:' . $badgeBg . ';color:' . $badgeColor . ';">' . h($badgeText) . '</span>'
-    . '<h2 style="margin:12px 0 6px;font-size:20px;color:#0f172a;">' . h($heading) . '</h2>'
+    . '<h2 class="email-title" style="margin:12px 0 6px;font-size:20px;color:#0f172a;line-height:1.3;">' . h($heading) . '</h2>'
     . '<p style="margin:0 0 18px;font-size:13px;color:#475569;line-height:1.5;">' . h($intro) . '</p>'
-    . '<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;">' . $rowsHtml . '</table>'
+    . '<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="border-collapse:collapse;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;">' . $rowsHtml . '</table>'
     . $pricingHtml
-    . '<p style="margin:20px 0 0;font-size:12px;color:#64748b;line-height:1.5;">Need assistance? Reply to this email or contact us on WhatsApp at <strong>+94 71 156 9849</strong>.</p>'
-    . '</div>'
-    . '</div>'
+    . '<p style="margin:20px 0 0;font-size:12px;color:#64748b;line-height:1.6;">Need assistance? Contact us on WhatsApp at <a href="https://wa.me/94775305650" style="color:#0369a1;font-weight:700;text-decoration:none;">+94 77 530 5650</a>.</p>'
+    . '</td></tr>'
+    . '</table>'
+    . '</td></tr>'
+    . '</table>'
     . '</body></html>';
 }
 
@@ -287,6 +312,107 @@ function dispatchQuotationEmails(array $config, array $payload, array $pricing, 
     } catch (Throwable $e) {
       $errors[] = 'Customer email failed: ' . $e->getMessage();
     }
+  }
+
+  return [
+    'sent'    => count($sentTo) > 0,
+    'skipped' => false,
+    'sentTo'  => $sentTo,
+    'errors'  => $errors,
+  ];
+}
+
+function buildContactEmailHtml(array $data): string {
+  $name    = trim((string)($data['name'] ?? 'Website Visitor'));
+  $phone   = trim((string)($data['phone'] ?? '-'));
+  $email   = trim((string)($data['email'] ?? '-'));
+  $subject = trim((string)($data['subject'] ?? 'General Inquiry'));
+  $message = trim((string)($data['message'] ?? ''));
+
+  $rowsHtml = '';
+  $addRow = function (string $label, string $value, bool $multiline = false) use (&$rowsHtml) {
+    if ($value === '') return;
+    $formatted = $multiline ? nl2br(h($value)) : h($value);
+    $rowsHtml .= '<tr>'
+      . '<td class="detail-label" style="padding:10px 14px;border-bottom:1px solid #e2e8f0;color:#64748b;font-size:13px;width:32%;vertical-align:top;">' . h($label) . '</td>'
+      . '<td class="detail-value" style="padding:10px 14px;border-bottom:1px solid #e2e8f0;color:#0f172a;font-size:13px;font-weight:600;vertical-align:top;word-break:break-word;">' . $formatted . '</td>'
+      . '</tr>';
+  };
+
+  $addRow('Name', $name);
+  $addRow('Phone Number', $phone);
+  $addRow('Email Address', $email !== '' ? $email : '-');
+  $addRow('Subject', $subject !== '' ? $subject : 'General Inquiry');
+  $addRow('Message', $message, true);
+
+  return '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">'
+    . '<style>'
+    . 'body{margin:0;padding:0;background:#f1f5f9;-webkit-text-size-adjust:100%;}'
+    . '@media only screen and (max-width:600px){'
+    . '  .email-wrapper{padding:12px 8px !important;}'
+    . '  .email-header{padding:18px 16px !important;}'
+    . '  .email-body{padding:18px 16px !important;}'
+    . '  .email-title{font-size:18px !important;}'
+    . '  .detail-label{display:block !important;width:100% !important;padding:8px 12px 2px !important;border-bottom:none !important;font-size:11px !important;text-transform:uppercase;letter-spacing:0.04em;}'
+    . '  .detail-value{display:block !important;width:100% !important;padding:0 12px 10px !important;font-size:14px !important;}'
+    . '}'
+    . '</style></head>'
+    . '<body style="margin:0;padding:0;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif;color:#0f172a;">'
+    . '<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background:#f1f5f9;">'
+    . '<tr><td align="center" class="email-wrapper" style="padding:24px 16px;">'
+    . '<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="max-width:600px;width:100%;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0;">'
+    . '<tr><td class="email-header" style="background:#0c1929;padding:22px 24px;color:#ffffff;">'
+    . '<div style="font-size:18px;font-weight:800;letter-spacing:0.02em;line-height:1.3;">Safeguard Cleaning Services (Pvt) Ltd</div>'
+    . '<div style="font-size:12px;color:#cbd5e1;margin-top:6px;line-height:1.5;">14/1/A, Kandy Road, Kadawatha &middot; <a href="tel:+94775305650" style="color:#38bdf8;text-decoration:none;font-weight:700;">+94 77 530 5650</a></div>'
+    . '</td></tr>'
+    . '<tr><td class="email-body" style="padding:24px;">'
+    . '<span style="display:inline-block;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:800;background:#e0f2fe;color:#075985;">CONTACT US MESSAGE</span>'
+    . '<h2 class="email-title" style="margin:12px 0 6px;font-size:20px;color:#0f172a;line-height:1.3;">New Contact Us Message</h2>'
+    . '<p style="margin:0 0 18px;font-size:13px;color:#475569;line-height:1.5;">A visitor has sent a message through the Contact Us form on the Safeguard website.</p>'
+    . '<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="border-collapse:collapse;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;">' . $rowsHtml . '</table>'
+    . '<p style="margin:20px 0 0;font-size:12px;color:#64748b;line-height:1.6;">Need assistance? Contact us on WhatsApp at <a href="https://wa.me/94775305650" style="color:#0369a1;font-weight:700;text-decoration:none;">+94 77 530 5650</a>.</p>'
+    . '</td></tr>'
+    . '</table>'
+    . '</td></tr>'
+    . '</table>'
+    . '</body></html>';
+}
+
+function dispatchContactEmail(array $config, array $data): array {
+  $smtpPass = trim((string)($config['smtp_pass'] ?? ''));
+  if ($smtpPass === '') {
+    return [
+      'sent'    => false,
+      'skipped' => true,
+      'message' => 'SMTP password not configured in api/config.php.',
+    ];
+  }
+
+  $name          = trim((string)($data['name'] ?? 'Website Visitor'));
+  $subject       = trim((string)($data['subject'] ?? 'General Inquiry'));
+  $customerEmail = trim((string)($data['email'] ?? ''));
+  $adminEmail    = trim((string)($config['admin_email'] ?? ''));
+
+  $sentTo = [];
+  $errors = [];
+
+  if ($adminEmail !== '' && filter_var($adminEmail, FILTER_VALIDATE_EMAIL)) {
+    try {
+      $emailSubject = 'Contact Us: ' . ($subject !== '' ? $subject : 'General Inquiry') . " - $name";
+      $htmlBody     = buildContactEmailHtml($data);
+      sendSmtpEmail(
+        $config,
+        $adminEmail,
+        $emailSubject,
+        $htmlBody,
+        filter_var($customerEmail, FILTER_VALIDATE_EMAIL) ? $customerEmail : null
+      );
+      $sentTo[] = 'admin';
+    } catch (Throwable $e) {
+      $errors[] = 'Admin email failed: ' . $e->getMessage();
+    }
+  } else {
+    $errors[] = 'Admin email is not configured.';
   }
 
   return [

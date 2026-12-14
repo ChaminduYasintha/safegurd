@@ -4,13 +4,13 @@ import Services from './components/Services'
 import Packages from './components/Packages'
 // import VideoGallery from './components/VideoGallery'
 import About from './components/About'
-// import Testimonials from './components/Testimonials'
+import Testimonials from './components/Testimonials'
 import Contact from './components/Contact'
 import Footer from './components/Footer'
 import WhatsAppButton from './components/WhatsAppButton'
 
 const scrollToQuote = () => {
-  document.getElementById('quote-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  document.getElementById('quote-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
 function App() {
@@ -23,7 +23,7 @@ function App() {
         <Packages onBookNow={scrollToQuote} />
         {/* <VideoGallery /> */}
         <About onBookNow={scrollToQuote} />
-        {/* <Testimonials /> */}
+        <Testimonials />
         <Contact />
       </main>
       <Footer />

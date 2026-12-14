@@ -1,7 +1,16 @@
-import { useState } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { ArrowRight, Phone, ChevronLeft, CheckCircle2, MapPin, AlertCircle, ClipboardCheck, Loader2, Mail } from 'lucide-react'
 import heroBgImg from '../assets/hero_bg.jpg'
 import MapLocationPicker, { COLOMBO_HUB, calculateDistanceKm } from './MapLocationPicker'
+import {
+  formatSriLankanPhone,
+  isValidSriLankanPhone,
+  SL_PHONE_PATTERN,
+  SL_PHONE_ERROR_MESSAGE,
+  getFieldHistory,
+  saveFieldHistoryValue,
+  saveFormHistoryBatch,
+} from '../utils/formHelpers'
 
 /* ─────────────────────────────────────────────
    LOCATION DATA
@@ -229,6 +238,15 @@ const CORPORATE_IDENTITY_FIELDS = [
   { key: 'role', label: 'Role', type: 'text', placeholder: 'e.g. Facility Manager' },
 ]
 
+const FIELD_AUTOFILL_MAP = {
+  name: { name: 'name', autoComplete: 'name', historyKey: 'name' },
+  contact: { name: 'tel', autoComplete: 'tel', historyKey: 'contact' },
+  email: { name: 'email', autoComplete: 'email', historyKey: 'email' },
+  companyName: { name: 'organization', autoComplete: 'organization', historyKey: 'companyName' },
+  role: { name: 'organization-title', autoComplete: 'organization-title', historyKey: 'role' },
+  propertyDetails: { name: 'propertyDetails', autoComplete: 'on', historyKey: 'propertyDetails' },
+}
+
 const FORMS = {
   'residential-customized': {
     title: 'Customized Cleaning Package — Residential',
@@ -383,7 +401,7 @@ const FORMS = {
 /* ─────────────────────────────────────────────
    WHATSAPP ICON & CONSTANTS
 ───────────────────────────────────────────── */
-const WHATSAPP_BOOKING_NUMBER = '94711569849' // +94 71 156 9849
+const WHATSAPP_BOOKING_NUMBER = '94775305650' // +94 77 530 5650
 
 const WhatsAppIcon = ({ className = 'w-4 h-4' }) => (
   <svg viewBox="0 0 24 24" className={`${className} fill-current`} aria-hidden="true">
@@ -403,6 +421,30 @@ export default function Hero() {
   const [subService, setSubService] = useState(null)
   const [formData, setFormData] = useState({})
   const [emailStatus, setEmailStatus] = useState(null)
+  const [fieldHistory, setFieldHistory] = useState(() => getFieldHistory())
+  const [phoneError, setPhoneError] = useState('')
+
+  const quoteCardRef = useRef(null)
+  const isFirstStepRender = useRef(true)
+
+  useEffect(() => {
+    if (isFirstStepRender.current) {
+      isFirstStepRender.current = false
+      return
+    }
+    const rafId = requestAnimationFrame(() => {
+      const el = quoteCardRef.current
+      if (!el) return
+      const rect = el.getBoundingClientRect()
+      const navbarOffset = 104
+      if (rect.top < navbarOffset || rect.top > window.innerHeight * 0.5) {
+        const rawTarget = window.scrollY + rect.top - navbarOffset
+        const targetY = rawTarget <= 60 ? 0 : rawTarget
+        window.scrollTo({ top: targetY, behavior: 'smooth' })
+      }
+    })
+    return () => cancelAnimationFrame(rafId)
+  }, [step])
 
   const sendQuotationEmail = async (payload, paymentMeta = null) => {
     setEmailStatus('sending')
@@ -446,6 +488,7 @@ export default function Hero() {
   const selectSubService = (sub) => {
     if (sub.westernOnly && !isWestern) return  // blocked
     setSubService(sub.id)
+    setPhoneError('')
     setFormData({
       cleanersCount: 1,
       equipment: {},
@@ -456,6 +499,7 @@ export default function Hero() {
   }
 
   const goBack = () => {
+    setPhoneError('')
     if (step === 'done' && hasContact) { setStep('contact') }
     else if (step === 'contact') { setStep('form') }
     else if (step === 'form') { setSubService(null); setStep('subservice') }
@@ -463,11 +507,16 @@ export default function Hero() {
     else if (step === 'location') { setCategory(null); setStep('category') }
   }
 
-  const handleField = (key, value) =>
+  const handleField = (key, value) => {
+    const nextValue = key === 'contact' ? formatSriLankanPhone(value) : value
+    if (key === 'contact' && phoneError && (!nextValue || isValidSriLankanPhone(nextValue))) {
+      setPhoneError('')
+    }
     setFormData(prev => {
-      if (key === 'frequency') return { ...prev, [key]: value, times: '' }
-      return { ...prev, [key]: value }
+      if (key === 'frequency') return { ...prev, [key]: nextValue, times: '' }
+      return { ...prev, [key]: nextValue }
     })
+  }
 
   const handleEquipmentCount = (key, option, delta) => {
     setFormData(prev => {
@@ -582,17 +631,50 @@ export default function Hero() {
 
   const getWhatsAppUrl = () => {
     const text = encodeURIComponent(formatWhatsAppBookingMessage())
-    return `https://wa.me/94711569849?text=${text}`
+    return `https://wa.me/${WHATSAPP_BOOKING_NUMBER}?text=${text}`
   }
 
   const handleSendQuotationAndContinue = async (e) => {
     e.preventDefault()
+    if (!isValidSriLankanPhone(formData.contact)) {
+      setPhoneError(SL_PHONE_ERROR_MESSAGE)
+      return
+    }
+    setPhoneError('')
+    setFieldHistory(
+      saveFormHistoryBatch({
+        name: formData.name,
+        contact: formData.contact,
+        email: formData.email,
+        companyName: formData.companyName,
+        role: formData.role,
+        propertyDetails: formData.propertyDetails,
+      })
+    )
     await sendQuotationEmail({ category, subService, formData, userLocation }, null)
     setStep('done')
   }
 
   const handleSubmit = (e) => {
     e.preventDefault()
+    const hasPhoneField = [...(formDef?.fields || []), ...(formDef?.contactFields || [])].some(
+      f => f.key === 'contact'
+    )
+    if (hasPhoneField && !isValidSriLankanPhone(formData.contact)) {
+      setPhoneError(SL_PHONE_ERROR_MESSAGE)
+      return
+    }
+    setPhoneError('')
+    setFieldHistory(
+      saveFormHistoryBatch({
+        name: formData.name,
+        contact: formData.contact,
+        email: formData.email,
+        companyName: formData.companyName,
+        role: formData.role,
+        propertyDetails: formData.propertyDetails,
+      })
+    )
     setStep('done')
     sendQuotationEmail({ category, subService, formData, userLocation }, null)
     try {
@@ -610,6 +692,7 @@ export default function Hero() {
     setSubService(null)
     setFormData({})
     setEmailStatus(null)
+    setPhoneError('')
   }
 
   /* progress */
@@ -629,28 +712,73 @@ export default function Hero() {
 
   const renderField = (field) => {
     const spanFull = field.fullWidth || ['radio', 'radio-conditional', 'pricing-display', 'customized-pricing-display', 'equipment-counters', 'checks', 'textarea'].includes(field.type)
+    const fieldId = `booking-field-${field.key}`
+    const autofill = FIELD_AUTOFILL_MAP[field.key] || {}
+    const historyItems = autofill.historyKey ? (fieldHistory[autofill.historyKey] || []) : []
+    const datalistId = historyItems.length > 0 ? `booking-history-${field.key}` : undefined
+    const hasTelError = field.type === 'tel' && Boolean(phoneError)
+
     return (
       <div key={field.key} className={spanFull ? 'sm:col-span-2' : ''}>
         {field.type !== 'pricing-display' && field.type !== 'customized-pricing-display' && (
-          <label className="block text-xs font-bold text-slate-700 mb-1">
+          <label htmlFor={fieldId} className="block text-xs font-bold text-slate-700 mb-1">
             {field.label}
             {field.optional && <span className="text-[10px] text-slate-400 font-normal ml-1">(Optional)</span>}
           </label>
         )}
 
         {(field.type === 'text' || field.type === 'tel' || field.type === 'email') && (
-          <input
-            type={field.type}
-            placeholder={field.placeholder}
-            value={formData[field.key] || ''}
-            onChange={e => handleField(field.key, e.target.value)}
-            required={!field.optional}
-            className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/30 bg-slate-50 placeholder-slate-400"
-          />
+          <>
+            <input
+              id={fieldId}
+              name={autofill.name || field.key}
+              type={field.type}
+              autoComplete={autofill.autoComplete || 'on'}
+              list={datalistId}
+              placeholder={field.placeholder}
+              value={formData[field.key] || ''}
+              onChange={e => handleField(field.key, e.target.value)}
+              onBlur={e => {
+                const val = e.target.value.trim()
+                if (field.type === 'tel') {
+                  if (val && !isValidSriLankanPhone(val)) {
+                    setPhoneError(SL_PHONE_ERROR_MESSAGE)
+                    return
+                  }
+                  setPhoneError('')
+                }
+                if (autofill.historyKey && val) {
+                  setFieldHistory(saveFieldHistoryValue(autofill.historyKey, val))
+                }
+              }}
+              required={!field.optional}
+              inputMode={field.type === 'tel' ? 'tel' : undefined}
+              maxLength={field.type === 'tel' ? 15 : undefined}
+              pattern={field.type === 'tel' ? SL_PHONE_PATTERN : undefined}
+              title={field.type === 'tel' ? SL_PHONE_ERROR_MESSAGE : undefined}
+              className={`w-full px-3 py-2.5 rounded-xl border text-sm focus:outline-none focus:ring-2 bg-slate-50 placeholder-slate-400 ${
+                hasTelError
+                  ? 'border-red-400 focus:border-red-500 focus:ring-red-500/20'
+                  : 'border-slate-200 focus:border-sky-500 focus:ring-sky-500/30'
+              }`}
+            />
+            {datalistId && (
+              <datalist id={datalistId}>
+                {historyItems.map(item => (
+                  <option key={item} value={item} />
+                ))}
+              </datalist>
+            )}
+            {hasTelError && (
+              <p className="mt-1 text-[11px] font-semibold text-red-600">{phoneError}</p>
+            )}
+          </>
         )}
 
         {(field.type === 'date' || field.type === 'time') && (
           <input
+            id={fieldId}
+            name={field.key}
             type={field.type}
             value={formData[field.key] || ''}
             onChange={e => handleField(field.key, e.target.value)}
@@ -661,6 +789,8 @@ export default function Hero() {
 
         {field.type === 'textarea' && (
           <textarea
+            id={fieldId}
+            name={field.key}
             rows={3}
             placeholder={field.placeholder}
             value={formData[field.key] || ''}
@@ -1003,7 +1133,7 @@ export default function Hero() {
 
             <div className="flex flex-wrap items-center gap-4 mb-8">
               <button
-                onClick={() => document.getElementById('quote-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                onClick={() => document.getElementById('quote-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
                 className="px-8 py-3.5 bg-sky-600 hover:bg-sky-500 text-white font-extrabold rounded-xl text-sm sm:text-base shadow-lg shadow-sky-600/30 hover:shadow-sky-500/40 transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 flex items-center gap-2.5 cursor-pointer"
               >
                 <span>Request a Quote</span>
@@ -1030,7 +1160,7 @@ export default function Hero() {
           </div>
 
           {/* ── RIGHT COLUMN: Quote Calculator ── */}
-          <div className="lg:col-span-6" id="quote-card">
+          <div className="lg:col-span-6 scroll-mt-28" id="quote-card" ref={quoteCardRef}>
             <div className="bg-white rounded-[2rem] p-6 sm:p-7 shadow-2xl border border-slate-100 text-slate-900">
 
               {/* Progress bar */}
@@ -1200,6 +1330,7 @@ export default function Hero() {
                   ) : null}
 
                   <form
+                    autoComplete="on"
                     onSubmit={formDef.hasContactStep ? (e) => { e.preventDefault(); setStep('contact') } : handleSubmit}
                     className="grid grid-cols-1 sm:grid-cols-2 gap-3.5"
                   >
@@ -1282,7 +1413,7 @@ export default function Hero() {
                     )
                   })()}
 
-                  <form onSubmit={handleSendQuotationAndContinue} className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <form autoComplete="on" onSubmit={handleSendQuotationAndContinue} className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     {formDef.contactFields.map(renderField)}
 
                     <button
@@ -1330,7 +1461,7 @@ export default function Hero() {
                           rel="noopener noreferrer"
                           className="font-bold text-emerald-700 underline hover:text-emerald-800"
                         >
-                          +94 71 156 9849
+                          +94 77 530 5650
                         </a>.
                       </>
                     )}
@@ -1404,7 +1535,7 @@ export default function Hero() {
                     className="w-full py-3.5 px-4 bg-[#25D366] hover:bg-[#20bd5a] text-white font-extrabold rounded-2xl shadow-lg shadow-emerald-600/30 hover:shadow-emerald-500/50 transition-all flex items-center justify-center gap-2 cursor-pointer text-sm mb-2.5 hover:-translate-y-0.5 active:translate-y-0"
                   >
                     <WhatsAppIcon className="w-5 h-5" />
-                    <span>{!formDef?.isInspection ? 'Book via WhatsApp (+94 71 156 9849)' : 'Send via WhatsApp (+94 71 156 9849)'}</span>
+                    <span>{!formDef?.isInspection ? 'Book via WhatsApp (+94 77 530 5650)' : 'Send via WhatsApp (+94 77 530 5650)'}</span>
                   </a>
 
                   <button
