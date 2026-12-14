@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { ArrowRight, Phone, ChevronLeft, CheckCircle2, MapPin, AlertCircle, ClipboardCheck, Loader2, Mail } from 'lucide-react'
 import heroBgImg from '../assets/hero_bg.jpg'
-import MapLocationPicker, { COLOMBO_HUB, calculateDistanceKm } from './MapLocationPicker'
 import {
   formatSriLankanPhone,
   isValidSriLankanPhone,
@@ -16,18 +15,16 @@ import {
    LOCATION DATA
 ───────────────────────────────────────────── */
 
-const WESTERN_DISTRICTS = ['Colombo', 'Gampaha', 'Kalutara']
-
-const ALL_DISTRICTS = [
-  'Colombo', 'Gampaha', 'Kalutara',           // Western Province
-  'Kandy', 'Matale', 'Nuwara Eliya',           // Central
-  'Galle', 'Matara', 'Hambantota',             // Southern
-  'Jaffna', 'Kilinochchi', 'Mannar',           // Northern
-  'Ampara', 'Batticaloa', 'Trincomalee',       // Eastern
-  'Kurunegala', 'Puttalam',                    // North Western
-  'Anuradhapura', 'Polonnaruwa',               // North Central
-  'Badulla', 'Monaragala',                     // Uva
-  'Ratnapura', 'Kegalle',                      // Sabaragamuwa
+const PROVINCES = [
+  { name: 'Western Province', districts: 'Colombo, Gampaha, Kalutara', isWestern: true },
+  { name: 'Central Province', districts: 'Kandy, Matale, Nuwara Eliya', isWestern: false },
+  { name: 'Southern Province', districts: 'Galle, Matara, Hambantota', isWestern: false },
+  { name: 'North Western Province', districts: 'Kurunegala, Puttalam', isWestern: false },
+  { name: 'Sabaragamuwa Province', districts: 'Ratnapura, Kegalle', isWestern: false },
+  { name: 'Uva Province', districts: 'Badulla, Monaragala', isWestern: false },
+  { name: 'North Central Province', districts: 'Anuradhapura, Polonnaruwa', isWestern: false },
+  { name: 'Eastern Province', districts: 'Ampara, Batticaloa, Trincomalee', isWestern: false },
+  { name: 'Northern Province', districts: 'Jaffna, Kilinochchi, Mannar, Mullaitivu, Vavuniya', isWestern: false },
 ]
 
 // Equipment list & pricing used in Customized packages
@@ -242,6 +239,7 @@ const FIELD_AUTOFILL_MAP = {
   name: { name: 'name', autoComplete: 'name', historyKey: 'name' },
   contact: { name: 'tel', autoComplete: 'tel', historyKey: 'contact' },
   email: { name: 'email', autoComplete: 'email', historyKey: 'email' },
+  address: { name: 'street-address', autoComplete: 'street-address', historyKey: 'address' },
   companyName: { name: 'organization', autoComplete: 'organization', historyKey: 'companyName' },
   role: { name: 'organization-title', autoComplete: 'organization-title', historyKey: 'role' },
   propertyDetails: { name: 'propertyDetails', autoComplete: 'on', historyKey: 'propertyDetails' },
@@ -290,6 +288,7 @@ const FORMS = {
       { key: 'name', label: 'Name', type: 'text', placeholder: 'Full name' },
       { key: 'contact', label: 'Contact No', type: 'tel', placeholder: '07X XXX XXXX' },
       { key: 'email', label: 'Email Address', type: 'email', placeholder: 'yourname@gmail.com', fullWidth: true },
+      { key: 'address', label: 'Service Address', type: 'text', placeholder: 'No., Street, City', fullWidth: true },
     ],
   },
 
@@ -301,12 +300,14 @@ const FORMS = {
     fields: [
       { key: 'frequency', label: 'Frequency', type: 'radio', options: ['Weekly', 'Monthly'], fullWidth: true },
       { key: 'times', label: 'How many times ?', type: 'radio-conditional', dependsOn: 'frequency', conditionalOptions: LONGTERM_TIMES, fullWidth: true },
+      { key: 'distance', label: 'Distance from Kadawatha Hub', type: 'radio', options: ['Within 20 KM', 'Beyond 20 KM'], fullWidth: true },
       { key: '_pricing', label: 'PRICING', type: 'pricing-display', fullWidth: true },
     ],
     contactFields: [
       { key: 'name', label: 'Name', type: 'text', placeholder: 'Full name' },
       { key: 'contact', label: 'Contact', type: 'tel', placeholder: '07X XXX XXXX' },
       { key: 'email', label: 'Email Address', type: 'email', placeholder: 'yourname@gmail.com', fullWidth: true },
+      { key: 'address', label: 'Service Address', type: 'text', placeholder: 'No., Street, City', fullWidth: true },
     ],
   },
 
@@ -318,6 +319,7 @@ const FORMS = {
       { key: 'name', label: 'Name', type: 'text', placeholder: 'Full name' },
       { key: 'contact', label: 'Contact No', type: 'tel', placeholder: '07X XXX XXXX' },
       { key: 'email', label: 'Email Address', type: 'email', placeholder: 'yourname@gmail.com', fullWidth: true },
+      { key: 'address', label: 'Service Address', type: 'text', placeholder: 'No., Street, City', fullWidth: true },
       { key: 'date', label: 'Preferred Inspection Date', type: 'date' },
       { key: 'time', label: 'Preferred Inspection Time', type: 'time' },
     ],
@@ -365,6 +367,7 @@ const FORMS = {
       ...CORPORATE_IDENTITY_FIELDS,
       { key: 'contact', label: 'Contact No', type: 'tel', placeholder: '07X XXX XXXX' },
       { key: 'email', label: 'Email Address', type: 'email', placeholder: 'company@example.com', fullWidth: true },
+      { key: 'address', label: 'Premises Address', type: 'text', placeholder: 'Company street address & city', fullWidth: true },
     ],
   },
 
@@ -376,6 +379,7 @@ const FORMS = {
       ...CORPORATE_IDENTITY_FIELDS,
       { key: 'contact', label: 'Contact No', type: 'tel', placeholder: '07X XXX XXXX' },
       { key: 'email', label: 'Email Address', type: 'email', placeholder: 'company@example.com', fullWidth: true },
+      { key: 'address', label: 'Premises Address', type: 'text', placeholder: 'Company street address & city', fullWidth: true },
     ],
   },
 
@@ -387,6 +391,7 @@ const FORMS = {
       ...CORPORATE_IDENTITY_FIELDS,
       { key: 'contact', label: 'Contact No', type: 'tel', placeholder: '07X XXX XXXX' },
       { key: 'email', label: 'Email Address', type: 'email', placeholder: 'company@example.com', fullWidth: true },
+      { key: 'address', label: 'Premises Address', type: 'text', placeholder: 'Company street address & city', fullWidth: true },
       { key: 'date', label: 'Preferred Inspection Date', type: 'date' },
       {
         key: 'day',
@@ -414,10 +419,9 @@ const WhatsAppIcon = ({ className = 'w-4 h-4' }) => (
 ───────────────────────────────────────────── */
 
 export default function Hero() {
-  const [step, setStep] = useState('category')   // category | location | subservice | form | done
+  const [step, setStep] = useState('category')   // category | location | subservice | form | contact | done
   const [category, setCategory] = useState(null)
-  const [district, setDistrict] = useState('')
-  const [userLocation, setUserLocation] = useState(null)
+  const [province, setProvince] = useState('')
   const [subService, setSubService] = useState(null)
   const [formData, setFormData] = useState({})
   const [emailStatus, setEmailStatus] = useState(null)
@@ -467,7 +471,14 @@ export default function Hero() {
     }
   }
 
-  const isWestern = userLocation?.isWestern ?? (district ? WESTERN_DISTRICTS.includes(district) : false)
+  const isWestern = province === 'Western Province'
+
+  const buildLocationPayload = () => ({
+    address: formData.address || '',
+    name: formData.address || province,
+    province,
+    distanceCategory: formData.distance || 'Within 20 KM',
+  })
 
   const formKey = category && subService ? `${category}-${subService}` : null
   const formDef = formKey ? FORMS[formKey] : null
@@ -481,7 +492,7 @@ export default function Hero() {
   }
 
   const confirmLocation = () => {
-    if (!userLocation) return
+    if (!province) return
     setStep('subservice')
   }
 
@@ -492,8 +503,7 @@ export default function Hero() {
     setFormData({
       cleanersCount: 1,
       equipment: {},
-      distance: userLocation?.distanceCategory || 'Within 20 KM',
-      distanceKm: userLocation?.distanceKm || 0,
+      distance: 'Within 20 KM',
     })
     setStep('form')
   }
@@ -537,7 +547,7 @@ export default function Hero() {
 
   const formatWhatsAppBookingMessage = () => {
     const isCorporate = category === 'corporate'
-    const effectiveDist = formData.distance || userLocation?.distanceCategory || 'Within 20 KM'
+    const effectiveDist = formData.distance || 'Within 20 KM'
 
     const lines = [
       `*SAFEGUARD CLEANING SERVICES*`,
@@ -563,9 +573,9 @@ export default function Hero() {
     }
 
     lines.push(
-      `📍 *Service Location:* ${userLocation?.name || district}`,
-      `📌 *District / Province:* ${district}${userLocation?.province ? ` (${userLocation.province})` : ''}`,
-      ...(formDef?.isLongTerm ? [`🚗 *Distance from Hub:* ${userLocation?.distanceKm || 0} km (${effectiveDist})`] : [])
+      `📌 *Province:* ${province}`,
+      ...(formData.address ? [`📍 *Service Address:* ${formData.address}`] : []),
+      ...(formDef?.isLongTerm ? [`🚗 *Distance from Hub:* ${effectiveDist}`] : [])
     )
 
     if (formData.date) {
@@ -646,12 +656,13 @@ export default function Hero() {
         name: formData.name,
         contact: formData.contact,
         email: formData.email,
+        address: formData.address,
         companyName: formData.companyName,
         role: formData.role,
         propertyDetails: formData.propertyDetails,
       })
     )
-    await sendQuotationEmail({ category, subService, formData, userLocation }, null)
+    await sendQuotationEmail({ category, subService, formData, userLocation: buildLocationPayload() }, null)
     setStep('done')
   }
 
@@ -670,13 +681,14 @@ export default function Hero() {
         name: formData.name,
         contact: formData.contact,
         email: formData.email,
+        address: formData.address,
         companyName: formData.companyName,
         role: formData.role,
         propertyDetails: formData.propertyDetails,
       })
     )
     setStep('done')
-    sendQuotationEmail({ category, subService, formData, userLocation }, null)
+    sendQuotationEmail({ category, subService, formData, userLocation: buildLocationPayload() }, null)
     try {
       window.open(getWhatsAppUrl(), '_blank')
     } catch (err) {
@@ -687,8 +699,7 @@ export default function Hero() {
   const reset = () => {
     setStep('category')
     setCategory(null)
-    setDistrict('')
-    setUserLocation(null)
+    setProvince('')
     setSubService(null)
     setFormData({})
     setEmailStatus(null)
@@ -707,8 +718,8 @@ export default function Hero() {
   }[step] ?? 0
 
   const stepLabels = hasContact
-    ? ['Type', 'Location', 'Service', 'Details', 'Contact', 'Done']
-    : ['Type', 'Location', 'Service', 'Details', 'Done']
+    ? ['Type', 'Province', 'Service', 'Details', 'Contact', 'Done']
+    : ['Type', 'Province', 'Service', 'Details', 'Done']
 
   const renderField = (field) => {
     const spanFull = field.fullWidth || ['radio', 'radio-conditional', 'pricing-display', 'customized-pricing-display', 'equipment-counters', 'checks', 'textarea'].includes(field.type)
@@ -868,7 +879,7 @@ export default function Hero() {
         })()}
 
         {field.type === 'pricing-display' && (() => {
-          const effectiveDistance = formData.distance || userLocation?.distanceCategory || 'Within 20 KM'
+          const effectiveDistance = formData.distance || 'Within 20 KM'
           const price = getLongtermPrice(formData.frequency, formData.times, effectiveDistance)
           const isComplete = price !== null
 
@@ -906,7 +917,7 @@ export default function Hero() {
                     <span className="text-slate-300">·</span>
                     <span className="px-2 py-0.5 rounded-md bg-white border border-sky-200 text-sky-800 font-extrabold shadow-2xs flex items-center gap-1">
                       <MapPin className="w-3 h-3 text-sky-600" />
-                      {userLocation?.name ? `${userLocation.name} (${effectiveDistance})` : effectiveDistance}
+                      {effectiveDistance}
                     </span>
                   </div>
                 </div>
@@ -928,7 +939,7 @@ export default function Hero() {
                   All cleaning chemicals &amp; equipment included
                 </span>
                 <span className="text-slate-400 font-medium">
-                  {userLocation?.distanceKm ? `${userLocation.distanceKm} km from Hub` : 'Western Province'}
+                  {province || 'Western Province'}
                 </span>
               </div>
             </div>
@@ -948,7 +959,7 @@ export default function Hero() {
                   <p className="text-xs text-slate-500 font-medium flex items-center gap-1">
                     <MapPin className="w-3.5 h-3.5 text-sky-600 shrink-0" />
                     <span className="font-semibold text-slate-700">
-                      {userLocation?.name || district || 'Western Province'}
+                      {province || 'Western Province'}
                     </span>
                   </p>
                 </div>
@@ -1219,29 +1230,60 @@ export default function Hero() {
                 </>
               )}
 
-              {/* ── STEP 2: Location ── */}
+              {/* ── STEP 2: Province ── */}
               {step === 'location' && (
                 <>
-                  <h3 className="text-xl font-extrabold text-slate-900 mb-0.5">Your Service Location</h3>
+                  <h3 className="text-xl font-extrabold text-slate-900 mb-0.5">Select Your Province</h3>
                   <p className="text-xs text-slate-500 mb-3.5">
-                    Type your address or pin on the map to check service availability
+                    Choose the province where the cleaning service is needed
                   </p>
 
-                  <MapLocationPicker
-                    initialLocation={userLocation}
-                    onLocationSelect={(loc) => {
-                      setUserLocation(loc)
-                      setDistrict(loc.district)
-                    }}
-                    category={category}
-                  />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3">
+                    {PROVINCES.map((prov) => {
+                      const active = province === prov.name
+                      return (
+                        <button
+                          key={prov.name}
+                          type="button"
+                          onClick={() => setProvince(prov.name)}
+                          className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border-2 text-left transition-all cursor-pointer ${
+                            prov.isWestern ? 'sm:col-span-2' : ''
+                          } ${
+                            active
+                              ? 'border-sky-600 bg-sky-50 ring-1 ring-sky-600'
+                              : 'border-slate-200 bg-white hover:border-sky-400 hover:bg-sky-50/50'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className={`text-xs sm:text-sm font-extrabold leading-snug ${active ? 'text-sky-900' : 'text-slate-800'}`}>
+                              {prov.name}
+                            </div>
+                            <div className="text-[10px] text-slate-500 truncate mt-0.5">{prov.districts}</div>
+                          </div>
+                          {prov.isWestern && (
+                            <span className="shrink-0 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold uppercase tracking-wider">
+                              All Packages
+                            </span>
+                          )}
+                        </button>
+                      )
+                    })}
+                  </div>
+
+                  {province && !isWestern && (
+                    <div className="flex items-start gap-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-800 font-semibold mb-1">
+                      <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                      <span>Outstation: Deep Cleaning &amp; Site Inspection packages are available in this province.</span>
+                    </div>
+                  )}
 
                   <button
+                    type="button"
                     onClick={confirmLocation}
-                    disabled={!userLocation}
+                    disabled={!province}
                     className="w-full py-3.5 bg-sky-600 hover:bg-sky-500 disabled:bg-slate-200 disabled:text-slate-400 text-white font-extrabold rounded-2xl transition-all cursor-pointer disabled:cursor-not-allowed flex items-center justify-center gap-2 shadow-lg shadow-sky-600/30 hover:shadow-sky-500/50 hover:-translate-y-0.5 active:translate-y-0 mt-3"
                   >
-                    <span>{userLocation ? 'Continue to Packages' : 'Select Location to Continue'}</span>
+                    <span>{province ? 'Continue to Packages' : 'Select Province to Continue'}</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
                 </>
@@ -1254,11 +1296,15 @@ export default function Hero() {
                   <div className="flex items-center justify-between text-xs text-slate-600 mb-4 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <MapPin className="w-3.5 h-3.5 text-sky-600 shrink-0" />
-                      <span className="font-bold text-slate-800 truncate">{userLocation?.name || district}</span>
+                      <span className="font-bold text-slate-800 truncate">{province}</span>
                     </div>
-                    <span className="text-[11px] text-slate-500 font-semibold shrink-0 ml-2">
-                      {district}{userLocation?.province ? ` · ${userLocation.province}` : ''}
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setStep('location')}
+                      className="text-sky-600 hover:text-sky-700 font-bold text-[11px] shrink-0 ml-2 hover:underline cursor-pointer"
+                    >
+                      Change
+                    </button>
                   </div>
                   <div className="flex flex-col gap-3">
                     {SUB_SERVICES[category].map(sub => {
@@ -1303,9 +1349,9 @@ export default function Hero() {
                   <div className="flex items-center justify-between text-xs text-slate-600 mb-3 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5">
                     <div className="flex items-center gap-1.5 truncate">
                       <MapPin className="w-3.5 h-3.5 text-sky-600 shrink-0" />
-                      <span className="font-semibold text-slate-800 truncate">{userLocation?.name || district}</span>
+                      <span className="font-semibold text-slate-800 truncate">{province}</span>
                       {formDef.isLongTerm && (
-                        <span className="text-[11px] text-slate-500 shrink-0">({userLocation?.distanceKm || 0} km · {userLocation?.distanceCategory || 'Within 20 KM'})</span>
+                        <span className="text-[11px] text-slate-500 shrink-0">({formData.distance || 'Within 20 KM'})</span>
                       )}
                     </div>
                     <button
@@ -1366,9 +1412,9 @@ export default function Hero() {
                   <div className="flex items-center justify-between text-xs text-slate-600 mb-3 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5">
                     <div className="flex items-center gap-1.5 truncate">
                       <MapPin className="w-3.5 h-3.5 text-sky-600 shrink-0" />
-                      <span className="font-semibold text-slate-800 truncate">{userLocation?.name || district}</span>
+                      <span className="font-semibold text-slate-800 truncate">{province}</span>
                       {formDef.isLongTerm && (
-                        <span className="text-[11px] text-slate-500 shrink-0">({userLocation?.distanceKm || 0} km · {userLocation?.distanceCategory || 'Within 20 KM'})</span>
+                        <span className="text-[11px] text-slate-500 shrink-0">({formData.distance || 'Within 20 KM'})</span>
                       )}
                     </div>
                     <button
@@ -1381,10 +1427,10 @@ export default function Hero() {
                   </div>
 
                   {/* Selection Summary Pill */}
-                  {formDef.isLongTerm && getLongtermPrice(formData.frequency, formData.times, formData.distance || userLocation?.distanceCategory) !== null && (
+                  {formDef.isLongTerm && getLongtermPrice(formData.frequency, formData.times, formData.distance) !== null && (
                     <div className="px-3.5 py-2 rounded-xl bg-sky-50 border border-sky-200 text-xs text-sky-900 font-bold mb-3 flex items-center justify-between">
-                      <span>{formData.frequency} · {formData.times} · {formData.distance || userLocation?.distanceCategory}</span>
-                      <span className="font-extrabold text-sky-700">LKR {getLongtermPrice(formData.frequency, formData.times, formData.distance || userLocation?.distanceCategory).toLocaleString()}</span>
+                      <span>{formData.frequency} · {formData.times} · {formData.distance}</span>
+                      <span className="font-extrabold text-sky-700">LKR {getLongtermPrice(formData.frequency, formData.times, formData.distance).toLocaleString()}</span>
                     </div>
                   )}
 
@@ -1481,11 +1527,16 @@ export default function Hero() {
                     {!formData.role && formData.name && <div><span className="font-bold">Name:</span> {formData.name}</div>}
                     {formData.contact && <div><span className="font-bold">Contact:</span> {formData.contact}</div>}
                     {formData.email && <div><span className="font-bold">Email:</span> {formData.email}</div>}
-                    <div>
-                      <span className="font-bold">Service Location:</span> {userLocation?.name || district}
-                      {formDef?.isLongTerm && ` (${userLocation?.distanceKm || 0} km · ${userLocation?.distanceCategory || 'Within 20 KM'})`}
-                    </div>
-                    <div><span className="font-bold">District / Province:</span> {district}{userLocation?.province ? ` (${userLocation.province})` : ''}</div>
+                    <div><span className="font-bold">Province:</span> {province}</div>
+                    {formData.address && (
+                      <div>
+                        <span className="font-bold">Service Address:</span> {formData.address}
+                        {formDef?.isLongTerm && ` (${formData.distance || 'Within 20 KM'})`}
+                      </div>
+                    )}
+                    {!formData.address && formDef?.isLongTerm && (
+                      <div><span className="font-bold">Distance:</span> {formData.distance || 'Within 20 KM'}</div>
+                    )}
                     {formDef && <div><span className="font-bold">Package:</span> {formDef.title}</div>}
                     {formData.date && (
                       <div>
@@ -1504,9 +1555,9 @@ export default function Hero() {
                         <p className="italic text-slate-600 whitespace-pre-wrap">{formData.instructions}</p>
                       </div>
                     )}
-                    {formDef?.isLongTerm && getLongtermPrice(formData.frequency, formData.times, formData.distance || userLocation?.distanceCategory) !== null && (
+                    {formDef?.isLongTerm && getLongtermPrice(formData.frequency, formData.times, formData.distance) !== null && (
                       <div className="pt-1 text-sky-700 font-extrabold">
-                        Estimated Rate: LKR {getLongtermPrice(formData.frequency, formData.times, formData.distance || userLocation?.distanceCategory).toLocaleString()}
+                        Estimated Rate: LKR {getLongtermPrice(formData.frequency, formData.times, formData.distance).toLocaleString()}
                       </div>
                     )}
                     {!formDef?.isLongTerm && !formDef?.isInspection && formData.cleanersCount && (() => {

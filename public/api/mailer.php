@@ -126,9 +126,9 @@ function buildQuotationEmailHtml(array $payload, array $pricing, bool $isAdmin, 
   $propDetails  = trim((string)($formData['propertyDetails'] ?? ''));
   $instructions = trim((string)($formData['instructions'] ?? ''));
 
-  $locName  = trim((string)($userLocation['address'] ?? ($userLocation['name'] ?? '-')));
+  $address  = trim((string)($formData['address'] ?? ($userLocation['address'] ?? ($userLocation['name'] ?? ''))));
   $district = trim((string)($userLocation['district'] ?? ''));
-  $province = trim((string)($userLocation['province'] ?? ''));
+  $province = trim((string)($userLocation['province'] ?? ($formData['province'] ?? '')));
 
   $isPaid      = !empty($paymentMeta['paid']);
   $paymentRef  = trim((string)($paymentMeta['reference'] ?? ''));
@@ -168,9 +168,15 @@ function buildQuotationEmailHtml(array $payload, array $pricing, bool $isAdmin, 
   $addRow($role !== '' ? 'Authorized Person' : 'Customer Name', $role !== '' ? "$name ($role)" : $name);
   $addRow('Contact Number', $phone);
   $addRow('Email Address', $email);
-  $addRow('Service Location', $locName);
-  if ($district !== '') {
-    $addRow('District / Province', $district . ($province !== '' ? " ($province)" : ''));
+  if ($province !== '' && $district !== '') {
+    $addRow('District / Province', "$district ($province)");
+  } elseif ($province !== '') {
+    $addRow('Province', $province);
+  } elseif ($district !== '') {
+    $addRow('District', $district);
+  }
+  if ($address !== '' && $address !== $province) {
+    $addRow('Service Address', $address);
   }
   if ($date !== '') {
     $dateStr = $date . ($time !== '' ? " at $time" : '') . ($day !== '' ? " ($day)" : '');
