@@ -501,9 +501,8 @@ export default function Hero() {
     setSubService(sub.id)
     setPhoneError('')
     setFormData({
-      cleanersCount: 1,
-      equipment: {},
-      distance: 'Within 20 KM',
+      ...(sub.id === 'customized' ? { cleanersCount: 1, equipment: {} } : {}),
+      ...(sub.id === 'longterm' && category === 'residential' ? { distance: 'Within 20 KM' } : {}),
     })
     setStep('form')
   }
@@ -584,7 +583,7 @@ export default function Hero() {
       lines.push(`📅 *${formDef?.isInspection ? 'Inspection Date' : 'Cleaning Date'}:* ${formData.date}${timeStr}${dayStr}`)
     }
 
-    if (formData.cleanersCount) {
+    if (!formDef?.isInspection && !formDef?.isLongTerm && formData.cleanersCount) {
       lines.push(`👥 *Cleaners Count:* ${formData.cleanersCount}`)
     }
 
@@ -666,7 +665,7 @@ export default function Hero() {
     setStep('done')
   }
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
     const hasPhoneField = [...(formDef?.fields || []), ...(formDef?.contactFields || [])].some(
       f => f.key === 'contact'
@@ -687,13 +686,8 @@ export default function Hero() {
         propertyDetails: formData.propertyDetails,
       })
     )
+    await sendQuotationEmail({ category, subService, formData, userLocation: buildLocationPayload() }, null)
     setStep('done')
-    sendQuotationEmail({ category, subService, formData, userLocation: buildLocationPayload() }, null)
-    try {
-      window.open(getWhatsAppUrl(), '_blank')
-    } catch (err) {
-      console.warn('Popup blocked:', err)
-    }
   }
 
   const reset = () => {
@@ -1384,20 +1378,27 @@ export default function Hero() {
 
                     <button
                       type="submit"
-                      className={`sm:col-span-2 w-full py-3.5 px-4 font-extrabold rounded-2xl shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer hover:-translate-y-0.5 active:translate-y-0 mt-1 ${formDef.hasContactStep
-                        ? 'bg-sky-600 hover:bg-sky-500 text-white shadow-sky-600/30 hover:shadow-sky-500/50'
-                        : 'bg-[#25D366] hover:bg-[#20bd5a] text-white shadow-emerald-600/30 hover:shadow-emerald-500/50'
-                        }`}
+                      disabled={!formDef.hasContactStep && emailStatus === 'sending'}
+                      className="sm:col-span-2 w-full py-3.5 px-4 bg-sky-600 hover:bg-sky-500 disabled:bg-sky-400 text-white font-extrabold rounded-2xl shadow-lg shadow-sky-600/30 hover:shadow-sky-500/50 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed hover:-translate-y-0.5 active:translate-y-0 mt-1"
                     >
-                      {!formDef.hasContactStep && <WhatsAppIcon className="w-5 h-5 shrink-0" />}
-                      <span>
-                        {formDef.hasContactStep
-                          ? 'Next: Contact Details'
-                          : formDef.isInspection
-                            ? 'Request Inspection via WhatsApp'
-                            : 'Send Booking via WhatsApp'}
-                      </span>
-                      {formDef.hasContactStep && <ArrowRight className="w-4 h-4" />}
+                      {!formDef.hasContactStep && emailStatus === 'sending' ? (
+                        <>
+                          <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+                          <span>Sending Email...</span>
+                        </>
+                      ) : (
+                        <>
+                          {!formDef.hasContactStep && <Mail className="w-4 h-4 shrink-0" />}
+                          <span>
+                            {formDef.hasContactStep
+                              ? 'Next: Contact Details'
+                              : formDef.isInspection
+                                ? 'Send Inspection Request via Email'
+                                : 'Send Booking via Email'}
+                          </span>
+                          <ArrowRight className="w-4 h-4 shrink-0" />
+                        </>
+                      )}
                     </button>
                   </form>
                 </>
@@ -1500,15 +1501,7 @@ export default function Hero() {
                       </>
                     ) : (
                       <>
-                        Thank you{formData.name ? `, ${formData.name}` : ''}. Your details have been prepared for WhatsApp at{' '}
-                        <a
-                          href={getWhatsAppUrl()}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="font-bold text-emerald-700 underline hover:text-emerald-800"
-                        >
-                          +94 77 530 5650
-                        </a>.
+                        Thank you{formData.name ? `, ${formData.name}` : ''}. Your inspection request has been submitted. You can also follow up via WhatsApp below.
                       </>
                     )}
                   </p>
@@ -1516,7 +1509,10 @@ export default function Hero() {
                   {emailStatus === 'sent' && (
                     <div className="flex items-center justify-center gap-1.5 text-[11px] font-semibold text-sky-700 bg-sky-50 border border-sky-200 rounded-xl px-3 py-2 mb-3">
                       <Mail className="w-3.5 h-3.5 shrink-0" />
-                      <span>Quotation email sent{formData.email ? ` to ${formData.email}` : ''} &amp; our team.</span>
+                      <span>
+                        {formDef?.isInspection ? 'Inspection request email sent' : 'Quotation email sent'}
+                        {formData.email ? ` to ${formData.email}` : ''} &amp; our team.
+                      </span>
                     </div>
                   )}
 
@@ -1544,7 +1540,7 @@ export default function Hero() {
                         {formData.startTime ? ` at ${formData.startTime}` : formData.time ? ` at ${formData.time}` : ''}
                       </div>
                     )}
-                    {formData.cleanersCount && <div><span className="font-bold">Cleaners:</span> {formData.cleanersCount}</div>}
+                    {!formDef?.isInspection && !formDef?.isLongTerm && formData.cleanersCount && <div><span className="font-bold">Cleaners:</span> {formData.cleanersCount}</div>}
                     {formData.propertyDetails && <div><span className="font-bold">{category === 'corporate' ? 'Premises Details:' : 'Property Details:'}</span> {formData.propertyDetails}</div>}
                     {formatEquipmentSummary(formData.equipment) && (
                       <div><span className="font-bold">Equipment:</span> {formatEquipmentSummary(formData.equipment)}</div>
