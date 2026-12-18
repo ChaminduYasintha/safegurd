@@ -35,10 +35,12 @@ $paymentMeta = is_array($payload['paymentMeta'] ?? null) ? $payload['paymentMeta
 $emailResult = dispatchQuotationEmails($config, $payload, $pricing, $paymentMeta);
 
 echo json_encode([
-  'ok'      => true,
-  'sent'    => $emailResult['sent'] ?? false,
-  'skipped' => $emailResult['skipped'] ?? false,
-  'sentTo'  => $emailResult['sentTo'] ?? [],
-  'errors'  => $emailResult['errors'] ?? [],
-  'message' => $emailResult['message'] ?? null,
+  'ok'          => true,
+  'sent'        => $emailResult['sent'] ?? false,
+  'skipped'     => $emailResult['skipped'] ?? false,
+  'sentTo'      => $emailResult['sentTo'] ?? [],
+  'errors'      => $emailResult['errors'] ?? [],
+  'quoteRef'    => $emailResult['quoteRef'] ?? null,
+  'pdfAttached' => $emailResult['pdfAttached'] ?? false,
+  'message'     => $emailResult['message'] ?? null,
 ]);

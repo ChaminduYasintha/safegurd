@@ -228,8 +228,7 @@ function generateQuotationPdf(array $payload, array $pricing, string $quoteRef, 
 
   $docTitle = $isInspection ? 'SITE INSPECTION' : 'QUOTATION';
   $stream .= pdfDrawTextRight($rightEdge, $pageH - 40.0, $docTitle, $isInspection ? 17.0 : 20.0, true, $cNavy);
-  $stream .= pdfDrawTextRight($rightEdge, $pageH - 58.0, "Ref: $quoteRef", 9.0, true, $cSkyDark);
-  $stream .= pdfDrawTextRight($rightEdge, $pageH - 71.0, "Issue Date: $issueDate", 8.5, false, $cSlate500);
+  $stream .= pdfDrawTextRight($rightEdge, $pageH - 58.0, "Issue Date: $issueDate", 8.5, false, $cSlate500);
 
   // Status badge pill on right
   $badgeText = $isInspection ? 'INSPECTION REQUEST' : ($isLongTerm ? 'LONG-TERM AGREEMENT' : 'ESTIMATED QUOTATION');
@@ -237,7 +236,7 @@ function generateQuotationPdf(array $payload, array $pricing, string $quoteRef, 
   $badgeFg   = $isInspection ? $cSkyDark : $cGreenText;
   $badgeW    = pdfEstimateTextWidth($badgeText, 7.5, true) + 18.0;
   $badgeX    = $rightEdge - $badgeW;
-  $badgeY    = $pageH - 93.0;
+  $badgeY    = $pageH - 82.0;
   $stream .= pdfFillRect($badgeX, $badgeY, $badgeW, 16.0, $badgeBg);
   $stream .= pdfDrawText($badgeX + 9.0, $badgeY + 5.0, $badgeText, 7.5, true, $badgeFg);
 
@@ -434,9 +433,9 @@ function generateQuotationPdf(array $payload, array $pricing, string $quoteRef, 
   }
 
   // 5. Scope / Special Instructions Box (if provided and space permits)
-  if ($instructions !== '' && $curY > 150.0) {
+  if ($instructions !== '' && $curY > 100.0) {
     $instLines = pdfWrapText($instructions, $contentW - 24.0, 8.5, false);
-    $maxLines = min(count($instLines), max(1, (int)floor(($curY - 125.0) / 12.5)));
+    $maxLines = min(count($instLines), max(1, (int)floor(($curY - 76.0) / 12.5)));
     $instLines = array_slice($instLines, 0, $maxLines);
     if (count($instLines) > 0) {
       $instH = 26.0 + (count($instLines) * 12.5) + 8.0;
@@ -451,18 +450,6 @@ function generateQuotationPdf(array $payload, array $pricing, string $quoteRef, 
       }
       $curY = $instBottom - 14.0;
     }
-  }
-
-  // 6. Validity Notes & Footer
-  $footerTop = 64.0;
-  $notesY = min($curY - 4.0, 108.0);
-  if ($notesY > $footerTop + 26.0) {
-    $stream .= pdfDrawText($margin, $notesY, 'Notes & Terms:', 8.5, true, $cSlate700);
-    $note1 = $isInspection
-      ? '- Final quotation will be issued upon completion of the on-site inspection.'
-      : '- This quotation is valid for 14 days from the date of issue.';
-    $stream .= pdfDrawText($margin, $notesY - 13.0, $note1, 8.0, false, $cSlate500);
-    $stream .= pdfDrawText($margin, $notesY - 25.0, '- To confirm or reschedule your booking, contact us on WhatsApp (+94 77 530 5650) or Hotline (+94 70 490 5655).', 8.0, false, $cSlate500);
   }
 
   // Bottom footer band

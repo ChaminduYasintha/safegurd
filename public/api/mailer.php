@@ -17,9 +17,27 @@ function smtpReadResponse($socket): string {
   return $response;
 }
 
+function smtpWriteAll($socket, string $data): void {
+  $total   = strlen($data);
+  $written = 0;
+  while ($written < $total) {
+    $chunk = substr($data, $written, 8192);
+    $bytes = @fwrite($socket, $chunk);
+    if ($bytes === false || $bytes === 0) {
+      $meta = stream_get_meta_data($socket);
+      if (!empty($meta['timed_out'])) {
+        throw new RuntimeException('SMTP socket timed out while sending data.');
+      }
+      throw new RuntimeException("SMTP write failed after $written of $total bytes.");
+    }
+    $written += $bytes;
+  }
+  @fflush($socket);
+}
+
 function smtpSendCommand($socket, string $command, array $expectedCodes): void {
   if ($command !== '') {
-    fwrite($socket, $command . "\r\n");
+    smtpWriteAll($socket, $command . "\r\n");
   }
   $response = smtpReadResponse($socket);
   $code     = (int)substr($response, 0, 3);
@@ -41,6 +59,10 @@ function sendSmtpEmail(array $config, string $toEmail, string $subject, string $
     throw new RuntimeException('SMTP credentials are not configured.');
   }
 
+  if (($encryption === 'tls' || $encryption === 'ssl') && !extension_loaded('openssl')) {
+    throw new RuntimeException('PHP OpenSSL extension is not enabled (required for SMTP TLS/SSL).');
+  }
+
   $transport = $encryption === 'ssl' ? "ssl://$host:$port" : "tcp://$host:$port";
   $context   = stream_context_create([
     'ssl' => [
@@ -56,7 +78,7 @@ function sendSmtpEmail(array $config, string $toEmail, string $subject, string $
     throw new RuntimeException("Unable to connect to SMTP server $transport ($errno: $errstr)");
   }
 
-  stream_set_timeout($socket, 15);
+  stream_set_timeout($socket, 30);
 
   try {
     smtpSendCommand($socket, '', [220]);
@@ -67,8 +89,11 @@ function sendSmtpEmail(array $config, string $toEmail, string $subject, string $
       smtpSendCommand($socket, 'STARTTLS', [220]);
       $cryptoMethod = STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT
         | (defined('STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT') ? STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT : 0);
+      error_clear_last();
       if (!@stream_socket_enable_crypto($socket, true, $cryptoMethod)) {
-        throw new RuntimeException('Failed to establish STARTTLS encryption.');
+        $lastErr = error_get_last();
+        $detail  = !empty($lastErr['message']) ? ' (' . $lastErr['message'] . ')' : '';
+        throw new RuntimeException('Failed to establish STARTTLS encryption.' . $detail);
       }
       smtpSendCommand($socket, "EHLO $ehloHost", [250]);
     }
@@ -128,7 +153,7 @@ function sendSmtpEmail(array $config, string $toEmail, string $subject, string $
         . implode("\r\n", $parts) . "\r\n--$boundary--\r\n.";
     }
 
-    fwrite($socket, $message . "\r\n");
+    smtpWriteAll($socket, $message . "\r\n");
     smtpSendCommand($socket, '', [250]);
     smtpSendCommand($socket, 'QUIT', [221, 250]);
   } finally {

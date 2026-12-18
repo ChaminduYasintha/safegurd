@@ -617,8 +617,8 @@ export default function Hero() {
         `• Cleaners (${est.cleanersCount} × LKR ${est.ratePerCleaner.toLocaleString()}): LKR ${est.cleanerTotal.toLocaleString()}`,
         ...(est.selectedEquipmentList.length > 0
           ? est.selectedEquipmentList.map(
-              eq => `• ${eq.name} (×${eq.count} × LKR ${eq.unitPrice.toLocaleString()}): LKR ${eq.subtotal.toLocaleString()}`
-            )
+            eq => `• ${eq.name} (×${eq.count} × LKR ${eq.unitPrice.toLocaleString()}): LKR ${eq.subtotal.toLocaleString()}`
+          )
           : []),
         `• Transport Fee: LKR ${est.totalTransportRate.toLocaleString()}`,
         `• Service Fee: LKR ${est.margin.toLocaleString()}`
@@ -761,11 +761,10 @@ export default function Hero() {
               maxLength={field.type === 'tel' ? 15 : undefined}
               pattern={field.type === 'tel' ? SL_PHONE_PATTERN : undefined}
               title={field.type === 'tel' ? SL_PHONE_ERROR_MESSAGE : undefined}
-              className={`w-full px-3 py-2.5 rounded-xl border text-sm focus:outline-none focus:ring-2 bg-slate-50 placeholder-slate-400 ${
-                hasTelError
-                  ? 'border-red-400 focus:border-red-500 focus:ring-red-500/20'
-                  : 'border-slate-200 focus:border-sky-500 focus:ring-sky-500/30'
-              }`}
+              className={`w-full px-3 py-2.5 rounded-xl border text-sm focus:outline-none focus:ring-2 bg-slate-50 placeholder-slate-400 ${hasTelError
+                ? 'border-red-400 focus:border-red-500 focus:ring-red-500/20'
+                : 'border-slate-200 focus:border-sky-500 focus:ring-sky-500/30'
+                }`}
             />
             {datalistId && (
               <datalist id={datalistId}>
@@ -1240,13 +1239,11 @@ export default function Hero() {
                           key={prov.name}
                           type="button"
                           onClick={() => setProvince(prov.name)}
-                          className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border-2 text-left transition-all cursor-pointer ${
-                            prov.isWestern ? 'sm:col-span-2' : ''
-                          } ${
-                            active
+                          className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border-2 text-left transition-all cursor-pointer ${prov.isWestern ? 'sm:col-span-2' : ''
+                            } ${active
                               ? 'border-sky-600 bg-sky-50 ring-1 ring-sky-600'
                               : 'border-slate-200 bg-white hover:border-sky-400 hover:bg-sky-50/50'
-                          }`}
+                            }`}
                         >
                           <div className="min-w-0">
                             <div className={`text-xs sm:text-sm font-extrabold leading-snug ${active ? 'text-sky-900' : 'text-slate-800'}`}>
@@ -1492,16 +1489,26 @@ export default function Hero() {
                     <CheckCircle2 className="w-8 h-8 text-emerald-600" />
                   </div>
                   <h3 className="text-lg font-extrabold text-slate-900 mb-1">
-                    {formDef?.isInspection ? 'Inspection Request Sent!' : 'Your Quotation Is Ready!'}
+                    {emailStatus === 'error'
+                      ? (formDef?.isInspection ? 'Inspection Request Ready!' : 'Your Quotation Is Ready!')
+                      : (formDef?.isInspection ? 'Inspection Request Sent!' : 'Quotation Sent to Your Email!')}
                   </h3>
                   <p className="text-xs text-slate-500 mb-3 leading-relaxed">
-                    {!formDef?.isInspection ? (
+                    {emailStatus === 'error' ? (
                       <>
-                        Thank you{formData.name ? `, ${formData.name}` : ''}. Confirm your booking via WhatsApp below.
+                        Thank you{formData.name ? `, ${formData.name}` : ''}. Please confirm your booking via WhatsApp below.
+                      </>
+                    ) : !formDef?.isInspection ? (
+                      <>
+                        Thank you{formData.name ? `, ${formData.name}` : ''}. We have sent your quotation PDF to{' '}
+                        {formData.email ? <span className="font-semibold text-slate-700">{formData.email}</span> : 'your email'}.
+                        {' '}Check your inbox and confirm your booking via WhatsApp below.
                       </>
                     ) : (
                       <>
-                        Thank you{formData.name ? `, ${formData.name}` : ''}. Your inspection request has been submitted. You can also follow up via WhatsApp below.
+                        Thank you{formData.name ? `, ${formData.name}` : ''}. We have sent your inspection request PDF to{' '}
+                        {formData.email ? <span className="font-semibold text-slate-700">{formData.email}</span> : 'your email'}
+                        {' '}and our team. You can also follow up via WhatsApp below.
                       </>
                     )}
                   </p>
@@ -1510,9 +1517,16 @@ export default function Hero() {
                     <div className="flex items-center justify-center gap-1.5 text-[11px] font-semibold text-sky-700 bg-sky-50 border border-sky-200 rounded-xl px-3 py-2 mb-3">
                       <Mail className="w-3.5 h-3.5 shrink-0" />
                       <span>
-                        {formDef?.isInspection ? 'Inspection request email sent' : 'Quotation email sent'}
+                        {formDef?.isInspection ? 'Inspection request PDF sent' : 'Quotation PDF sent'}
                         {formData.email ? ` to ${formData.email}` : ''} &amp; our team.
                       </span>
+                    </div>
+                  )}
+
+                  {emailStatus === 'error' && (
+                    <div className="flex items-center justify-center gap-1.5 text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mb-3">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>Email delivery could not be confirmed right now. Please confirm your booking via WhatsApp below.</span>
                     </div>
                   )}
 
