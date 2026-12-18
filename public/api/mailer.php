@@ -4,6 +4,8 @@
  * Supports Gmail SMTP (smtp.gmail.com:465 SSL or 587 TLS) and Hostinger SMTP.
  */
 
+require_once __DIR__ . '/pdf-generator.php';
+
 function smtpReadResponse($socket): string {
   $response = '';
   while ($line = fgets($socket, 515)) {
@@ -26,7 +28,7 @@ function smtpSendCommand($socket, string $command, array $expectedCodes): void {
   }
 }
 
-function sendSmtpEmail(array $config, string $toEmail, string $subject, string $htmlBody, ?string $replyTo = null): void {
+function sendSmtpEmail(array $config, string $toEmail, string $subject, string $htmlBody, ?string $replyTo = null, array $attachments = []): void {
   $host       = trim((string)($config['smtp_host'] ?? ''));
   $port       = (int)($config['smtp_port'] ?? 465);
   $encryption = strtolower(trim((string)($config['smtp_encryption'] ?? 'ssl')));
@@ -88,15 +90,43 @@ function sendSmtpEmail(array $config, string $toEmail, string $subject, string $
       "To: <$toEmail>",
       "Subject: $encodedSubject",
       "MIME-Version: 1.0",
-      "Content-Type: text/html; charset=UTF-8",
-      "Content-Transfer-Encoding: base64",
     ];
     if ($replyTo && filter_var($replyTo, FILTER_VALIDATE_EMAIL)) {
       $headers[] = "Reply-To: <$replyTo>";
     }
 
     $bodyChunked = rtrim(chunk_split(base64_encode($htmlBody)));
-    $message     = implode("\r\n", $headers) . "\r\n\r\n" . $bodyChunked . "\r\n.";
+
+    if (count($attachments) === 0) {
+      $headers[] = "Content-Type: text/html; charset=UTF-8";
+      $headers[] = "Content-Transfer-Encoding: base64";
+      $message   = implode("\r\n", $headers) . "\r\n\r\n" . $bodyChunked . "\r\n.";
+    } else {
+      $boundary  = '=_Safeguard_' . bin2hex(random_bytes(12));
+      $headers[] = "Content-Type: multipart/mixed; boundary=\"$boundary\"";
+
+      $parts   = [];
+      $parts[] = "--$boundary\r\n"
+        . "Content-Type: text/html; charset=UTF-8\r\n"
+        . "Content-Transfer-Encoding: base64\r\n\r\n"
+        . $bodyChunked;
+
+      foreach ($attachments as $att) {
+        $attName    = preg_replace('/[^A-Za-z0-9._-]/', '_', (string)($att['filename'] ?? 'quotation.pdf'));
+        $attType    = (string)($att['contentType'] ?? 'application/pdf');
+        $attContent = (string)($att['content'] ?? '');
+        if ($attContent === '') continue;
+
+        $parts[] = "--$boundary\r\n"
+          . "Content-Type: $attType; name=\"$attName\"\r\n"
+          . "Content-Transfer-Encoding: base64\r\n"
+          . "Content-Disposition: attachment; filename=\"$attName\"\r\n\r\n"
+          . rtrim(chunk_split(base64_encode($attContent)));
+      }
+
+      $message = implode("\r\n", $headers) . "\r\n\r\n"
+        . implode("\r\n", $parts) . "\r\n--$boundary--\r\n.";
+    }
 
     fwrite($socket, $message . "\r\n");
     smtpSendCommand($socket, '', [250]);
@@ -261,7 +291,12 @@ function buildQuotationEmailHtml(array $payload, array $pricing, bool $isAdmin, 
     . '<p style="margin:0 0 18px;font-size:13px;color:#475569;line-height:1.5;">' . h($intro) . '</p>'
     . '<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="border-collapse:collapse;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;">' . $rowsHtml . '</table>'
     . $pricingHtml
-    . '<p style="margin:20px 0 0;font-size:12px;color:#64748b;line-height:1.6;">Need assistance? Contact us on WhatsApp at <a href="https://wa.me/94775305650" style="color:#0369a1;font-weight:700;text-decoration:none;">+94 77 530 5650</a>.</p>'
+    . '<p style="margin:18px 0 0;font-size:12px;color:#0369a1;font-weight:700;">'
+    . (!empty($pricing['isInspection'])
+        ? 'Your inspection request summary PDF is attached to this email.'
+        : 'Your official PDF quotation is attached to this email.')
+    . '</p>'
+    . '<p style="margin:10px 0 0;font-size:12px;color:#64748b;line-height:1.6;">Need assistance? Contact us on WhatsApp at <a href="https://wa.me/94775305650" style="color:#0369a1;font-weight:700;text-decoration:none;">+94 77 530 5650</a>.</p>'
     . '</td></tr>'
     . '</table>'
     . '</td></tr>'
@@ -287,20 +322,37 @@ function dispatchQuotationEmails(array $config, array $payload, array $pricing, 
   $ref           = trim((string)($paymentMeta['reference'] ?? ''));
   $refLabel      = $ref !== '' ? " [$ref]" : '';
 
-  $sentTo = [];
-  $errors = [];
+  $sentTo      = [];
+  $errors      = [];
+  $quoteRef    = $ref !== '' ? $ref : ('SG-' . date('Ymd') . '-' . strtoupper(substr(bin2hex(random_bytes(2)), 0, 4)));
+  $attachments = [];
+
+  try {
+    $pdfBinary   = generateQuotationPdf($payload, $pricing, $quoteRef, __DIR__ . '/logo.jpg');
+    $pdfFilename = (!empty($pricing['isInspection']) ? 'Safeguard-Inspection-' : 'Safeguard-Quotation-') . $quoteRef . '.pdf';
+    if ($pdfBinary !== '') {
+      $attachments[] = [
+        'filename'    => $pdfFilename,
+        'content'     => $pdfBinary,
+        'contentType' => 'application/pdf',
+      ];
+    }
+  } catch (Throwable $e) {
+    $errors[] = 'PDF generation failed: ' . $e->getMessage();
+  }
 
   if ($adminEmail !== '' && filter_var($adminEmail, FILTER_VALIDATE_EMAIL)) {
     try {
       $adminSubject = ($isPaid ? 'Paid Booking Confirmed' : 'New Quotation Request')
-        . "$refLabel - $customerName (" . $pricing['title'] . ')';
+        . " [$quoteRef] - $customerName (" . $pricing['title'] . ')';
       $adminHtml = buildQuotationEmailHtml($payload, $pricing, true, $paymentMeta);
       sendSmtpEmail(
         $config,
         $adminEmail,
         $adminSubject,
         $adminHtml,
-        filter_var($customerEmail, FILTER_VALIDATE_EMAIL) ? $customerEmail : null
+        filter_var($customerEmail, FILTER_VALIDATE_EMAIL) ? $customerEmail : null,
+        $attachments
       );
       $sentTo[] = 'admin';
     } catch (Throwable $e) {
@@ -311,9 +363,9 @@ function dispatchQuotationEmails(array $config, array $payload, array $pricing, 
   if ($customerEmail !== '' && filter_var($customerEmail, FILTER_VALIDATE_EMAIL)) {
     try {
       $custSubject = ($isPaid ? 'Payment Receipt & Booking Confirmation' : 'Your Quotation Summary')
-        . "$refLabel - Safeguard Cleaning Services";
+        . " [$quoteRef] - Safeguard Cleaning Services";
       $custHtml = buildQuotationEmailHtml($payload, $pricing, false, $paymentMeta);
-      sendSmtpEmail($config, $customerEmail, $custSubject, $custHtml, $adminEmail ?: null);
+      sendSmtpEmail($config, $customerEmail, $custSubject, $custHtml, $adminEmail ?: null, $attachments);
       $sentTo[] = 'customer';
     } catch (Throwable $e) {
       $errors[] = 'Customer email failed: ' . $e->getMessage();
@@ -321,10 +373,12 @@ function dispatchQuotationEmails(array $config, array $payload, array $pricing, 
   }
 
   return [
-    'sent'    => count($sentTo) > 0,
-    'skipped' => false,
-    'sentTo'  => $sentTo,
-    'errors'  => $errors,
+    'sent'        => count($sentTo) > 0,
+    'skipped'     => false,
+    'sentTo'      => $sentTo,
+    'errors'      => $errors,
+    'quoteRef'    => $quoteRef,
+    'pdfAttached' => count($attachments) > 0,
   ];
 }
 

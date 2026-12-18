@@ -1,5 +1,5 @@
-# Block direct browser access to internal PHP config, pricing, mailer, and env files
-<FilesMatch "^(config(\.example)?|pricing|mailer)\.php$|^\.env">
+# Block direct browser access to internal PHP config, pricing, mailer, PDF generator, and env files
+<FilesMatch "^(config(\.example)?|pricing|mailer|pdf-generator)\.php$|^\.env">
   <IfModule mod_authz_core.c>
     Require all denied
   </IfModule>
